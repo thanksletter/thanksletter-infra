@@ -1,0 +1,6 @@
+name: thanksletter-app
+description: Per-environment resources on top of the shared stack
+runtime:
+  name: nodejs
+  options:
+    packagemanager: npm
