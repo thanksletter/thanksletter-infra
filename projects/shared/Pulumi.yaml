@@ -1,0 +1,6 @@
+name: thanksletter-shared
+description: Resources shared by dev and prod
+runtime:
+  name: nodejs
+  options:
+    packagemanager: npm
