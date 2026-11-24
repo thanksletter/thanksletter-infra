@@ -1,0 +1,103 @@
+### Node / TypeScript ###
+node_modules/
+bin/
+dist/
+*.tsbuildinfo
+npm-debug.log*
+
+### Pulumi ###
+.pulumi/
+*.stack.json
+*-stack-export.json
+
+### Terraform ###
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfplan
+crash.log
+
+### IDE ###
+.idea/
+.vscode/
+*.iml
+
+### OS ###
+.DS_Store
+*.swp
+*.tmp
+tmp/
+
+### Logs ###
+logs/
+*.log
+
+### Environment ###
+.env
+.env.*
+*.env
+.envrc
+
+### AWS, Cloud Credentials ###
+.aws/
+credentials
+.kube/
+kubeconfig*
+.docker/
+*credentials*.json
+*secrets*.json
+*token*.json
+*service-account*.json
+.netrc
+.my.cnf
+
+### Certificates, Keys ###
+*.pem
+*.key
+*.ppk
+*.p8
+*.p12
+*.pfx
+*.crt
+*.cer
+*.der
+*.csr
+*.asc
+*.gpg
+id_rsa*
+id_ed25519*
+*.ovpn
+
+### Database Dumps ###
+*.sql
+*.sql.gz
+*.dump
+
+### Docs ###
+context/
+
+### AI Tools ###
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+.claudeignore
+AGENTS.md
+AGENTS.override.md
+.codex/
+GEMINI.md
+.gemini/
+.cursor/
+.cursorrules
+.cursorignore
+.windsurf/
+.windsurfrules
+.aider*
+.continue/
+.clinerules
+.roo/
+.kiro/
+.mcp.json
+.github/copilot-instructions.md
+.github/instructions/
+.github/prompts/
