@@ -6,3 +6,32 @@ config:
       Environment: prod
       ManagedBy: pulumi
   thanksletter-app:sharedStack: organization/thanksletter-shared/main
+  thanksletter-app:network:
+    vpcCidr: 10.1.0.0/16
+    natGateways: none
+    # NAT Gateway 개수는 위 값을 바꿔 조절한다(바꾼 뒤 pulumi up).
+    #   none   : NAT 없음. private 서브넷은 외부 인터넷으로 나갈 수 없다. (비용 없음)
+    #   single : 첫 번째 AZ에 NAT 1개, 모든 AZ가 공유한다. (약 $43/월)
+    #   perAz  : AZ마다 NAT 1개. 한 AZ 장애에도 외부 통신이 유지된다. (약 $43/월 x AZ 수)
+    subnetGroups:
+      - name: public
+        public: true
+        subnets:
+          - az: ap-northeast-2a
+            cidr: 10.1.1.0/24
+          - az: ap-northeast-2c
+            cidr: 10.1.3.0/24
+      - name: app # Next.js (SSR/BFF)
+        public: false
+        subnets:
+          - az: ap-northeast-2a
+            cidr: 10.1.11.0/24
+          - az: ap-northeast-2c
+            cidr: 10.1.12.0/24
+      - name: api # Spring Boot API
+        public: false
+        subnets:
+          - az: ap-northeast-2a
+            cidr: 10.1.21.0/24
+          - az: ap-northeast-2c
+            cidr: 10.1.22.0/24
