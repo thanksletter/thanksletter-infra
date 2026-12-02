@@ -1,0 +1,7 @@
+* text=auto
+
+# Linux 컨테이너에서 실행하는 파일은 항상 LF로 받는다.
+*.sh text eol=lf
+Dockerfile text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
