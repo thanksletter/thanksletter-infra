@@ -5,7 +5,6 @@ export interface RouteTableArgs {
   vpcId: pulumi.Input<string>;
 }
 
-/** 라우트 테이블: 서브넷의 트래픽을 어디로 보낼지 정하는 표 */
 export function createRouteTable(
   name: string,
   args: RouteTableArgs,
@@ -26,7 +25,6 @@ export interface RouteTableAssociationArgs {
   routeTableId: pulumi.Input<string>;
 }
 
-/** 서브넷에 라우트 테이블을 연결한다. */
 export function associateRouteTable(
   name: string,
   args: RouteTableAssociationArgs,

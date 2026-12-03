@@ -3,7 +3,6 @@ import * as pulumi from "@pulumi/pulumi";
 
 const ANYWHERE = "0.0.0.0/0";
 
-/** 기본 경로를 보낼 대상: Internet Gateway 또는 NAT Gateway 중 하나 */
 export type DefaultRouteTarget =
   | { internetGatewayId: pulumi.Input<string> }
   | { natGatewayId: pulumi.Input<string> };
@@ -13,7 +12,6 @@ export interface DefaultRouteArgs {
   target: DefaultRouteTarget;
 }
 
-/** 0.0.0.0/0(인터넷 전체)으로 가는 기본 경로 */
 export function createDefaultRoute(
   name: string,
   args: DefaultRouteArgs,

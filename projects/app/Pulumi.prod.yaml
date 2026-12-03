@@ -9,13 +9,7 @@ config:
   thanksletter-app:network:
     vpcCidr: 10.1.0.0/16
     natGateways: none
-    # NAT Gateway 개수는 위 값을 바꿔 조절한다(바꾼 뒤 pulumi up).
-    #   none   : NAT 없음. private 서브넷은 외부 인터넷으로 나갈 수 없다. (비용 없음)
-    #   single : natGatewayAz에 NAT 1개, 모든 AZ가 공유한다. (약 $43/월)
-    #   perAz  : AZ마다 NAT 1개. 한 AZ 장애에도 외부 통신이 유지된다. (약 $43/월 x AZ 수)
-    natGatewayAz: ap-northeast-2a # single일 때 NAT를 둘 AZ. 바꾸면 NAT·EIP(공인 IP)가 교체된다.
-    # true면 VPC·서브넷·IGW·라우트 테이블·NAT·EIP의 삭제/교체를 막는다.
-    # 지우거나 교체하려면 먼저 false로 바꿔 pulumi up 한 뒤 진행한다.
+    natGatewayAz: ap-northeast-2a
     protect: true
     subnetGroups:
       - name: public
@@ -25,14 +19,14 @@ config:
             cidr: 10.1.1.0/24
           - az: ap-northeast-2c
             cidr: 10.1.3.0/24
-      - name: app # Next.js (SSR/BFF)
+      - name: app
         public: false
         subnets:
           - az: ap-northeast-2a
             cidr: 10.1.11.0/24
           - az: ap-northeast-2c
             cidr: 10.1.12.0/24
-      - name: api # Spring Boot API
+      - name: api
         public: false
         subnets:
           - az: ap-northeast-2a

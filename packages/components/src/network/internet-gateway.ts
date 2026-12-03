@@ -5,7 +5,6 @@ export interface InternetGatewayArgs {
   vpcId: pulumi.Input<string>;
 }
 
-/** Internet Gateway: VPC와 인터넷을 잇는 출입구 */
 export function createInternetGateway(
   name: string,
   args: InternetGatewayArgs,

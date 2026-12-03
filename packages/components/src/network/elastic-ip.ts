@@ -1,7 +1,6 @@
 import * as aws from "@pulumi/aws";
 import * as pulumi from "@pulumi/pulumi";
 
-/** Elastic IP: NAT Gateway에 붙일 고정 공인 IP */
 export function createElasticIp(
   name: string,
   opts?: pulumi.CustomResourceOptions,

@@ -5,7 +5,6 @@ export interface VpcArgs {
   cidr: string;
 }
 
-/** VPC: DNS 이름 해석을 켜 둔다(ECS Service Connect, RDS 엔드포인트에 필요). */
 export function createVpc(
   name: string,
   args: VpcArgs,
