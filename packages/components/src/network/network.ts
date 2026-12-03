@@ -11,6 +11,7 @@ import {
   type NameFn,
   type NatGatewayMode,
   type SubnetGroupSpec,
+  subnetSuffixes,
 } from "./types";
 import { createVpc } from "./vpc";
 
@@ -71,8 +72,9 @@ export class Network extends pulumi.ComponentResource {
 
     for (const group of args.subnetGroups) {
       subnetIds[group.name] = [];
-      for (const spec of group.subnets) {
-        const subnetName = naming(`${group.name}-${azSuffix(spec.az)}`);
+      const suffixes = subnetSuffixes(group.subnets);
+      for (const [i, spec] of group.subnets.entries()) {
+        const subnetName = naming(`${group.name}-${suffixes[i]}`);
         const subnet = createSubnet(
           subnetName,
           { vpcId: vpc.id, az: spec.az, cidr: spec.cidr, mapPublicIpOnLaunch: group.mapPublicIpOnLaunch },
