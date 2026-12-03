@@ -127,7 +127,11 @@ export class Network extends pulumi.ComponentResource {
     for (const az of natAzs) {
       const suffix = azSuffix(az);
       // 선언 순서에 따라 NAT 서브넷이 바뀌지 않도록, NAT를 둘 AZ의 public 서브넷은 1개여야 한다.
-      const publicSubnets = publicSubnetsByAz.get(az)!;
+      const publicSubnets = getOrThrow(
+        publicSubnetsByAz,
+        az,
+        `NAT Gateway를 둘 ${az}에 public 서브넷이 없습니다.`,
+      );
       if (publicSubnets.length > 1) {
         throw new Error(
           `NAT Gateway를 둘 ${az}에 public 서브넷이 ${publicSubnets.length}개 있습니다. 1개만 두세요.`,
@@ -156,9 +160,14 @@ export class Network extends pulumi.ComponentResource {
       );
       privateRouteTableByAz.set(az, routeTable);
 
-      const nat =
-        args.natGateways === "perAz" ? natByAz.get(az) : natByAz.values().next().value;
-      if (nat) {
+      // none이면 기본 경로 없음. single/perAz인데 NAT가 없으면 경로를 조용히 빠뜨리지 않고 오류를 낸다.
+      if (args.natGateways !== "none") {
+        const natAz = args.natGateways === "perAz" ? az : natAzs[0];
+        const nat = getOrThrow(
+          natByAz,
+          natAz,
+          `${az}의 private 라우트 테이블이 쓸 NAT Gateway(${natAz})가 없습니다.`,
+        );
         createDefaultRoute(
           naming(`private-default-route-${suffix}`),
           { routeTableId: routeTable.id, target: { natGatewayId: nat.id } },
@@ -170,7 +179,14 @@ export class Network extends pulumi.ComponentResource {
     for (const { name: subnetName, az, subnet } of privateSubnets) {
       associateRouteTable(
         `${subnetName}-rta`,
-        { subnetId: subnet.id, routeTableId: privateRouteTableByAz.get(az)!.id },
+        {
+          subnetId: subnet.id,
+          routeTableId: getOrThrow(
+            privateRouteTableByAz,
+            az,
+            `${subnetName}이 연결될 ${az}의 private 라우트 테이블이 없습니다.`,
+          ).id,
+        },
         child,
       );
     }
@@ -217,4 +233,13 @@ function selectNatAzs(
     );
   }
   return privateAzs;
+}
+
+
+function getOrThrow<K, V>(map: Map<K, V>, key: K, message: string): V {
+  const value = map.get(key);
+  if (value === undefined) {
+    throw new Error(message);
+  }
+  return value;
 }
