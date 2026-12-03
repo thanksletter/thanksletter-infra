@@ -13,6 +13,7 @@ import {
   type SubnetGroupSpec,
   subnetSuffixes,
 } from "./types";
+import { validateNetworkSpec } from "./validate";
 import { createVpc } from "./vpc";
 
 export interface NetworkArgs {
@@ -53,6 +54,8 @@ export class Network extends pulumi.ComponentResource {
     args: NetworkArgs,
     opts?: pulumi.ComponentResourceOptions,
   ) {
+    // 리소스를 하나도 만들기 전에 설정값을 검사한다.
+    validateNetworkSpec(args, aws.config.region);
     super("thanksletter:network:Network", name, {}, opts);
     const { naming } = args;
     const child = { parent: this };

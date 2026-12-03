@@ -1,4 +1,6 @@
 export * from "./types";
+export * from "./cidr";
+export * from "./validate";
 export * from "./vpc";
 export * from "./subnet";
 export * from "./internet-gateway";

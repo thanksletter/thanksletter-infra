@@ -28,12 +28,17 @@ export type NameFn = (name: string) => string;
 /** 리전 AZ 이름 형식 (예: ap-northeast-2a). Local Zone·AZ ID는 허용하지 않는다. */
 const AZ_NAME_PATTERN = /^[a-z]{2}(-[a-z]+)+-\d+[a-z]$/;
 
+/** 리전 AZ 이름 형식(예: ap-northeast-2a)이면 true */
+export function isAzName(az: string): boolean {
+  return AZ_NAME_PATTERN.test(az);
+}
+
 /**
  * ap-northeast-2a → a
  * 한 VPC는 한 리전 안에 있으므로, 형식이 맞으면 마지막 글자로 AZ를 구분할 수 있다.
  */
 export function azSuffix(az: string): string {
-  if (!AZ_NAME_PATTERN.test(az)) {
+  if (!isAzName(az)) {
     throw new Error(`AZ 이름 형식이 올바르지 않습니다 (예: ap-northeast-2a): "${az}"`);
   }
   return az.slice(-1);
