@@ -75,7 +75,7 @@ export class Network extends pulumi.ComponentResource {
         const subnetName = naming(`${group.name}-${azSuffix(spec.az)}`);
         const subnet = createSubnet(
           subnetName,
-          { vpcId: vpc.id, az: spec.az, cidr: spec.cidr, public: group.public },
+          { vpcId: vpc.id, az: spec.az, cidr: spec.cidr, mapPublicIpOnLaunch: group.mapPublicIpOnLaunch },
           child,
         );
         subnetIds[group.name].push(subnet.id);

@@ -17,6 +17,8 @@ export interface SubnetGroupSpec {
   name: string;
   /** true면 Internet Gateway로 라우팅하는 public 서브넷 */
   public: boolean;
+  /** true면 인스턴스에 공인 IP를 자동으로 붙인다. public 여부와 별개이며 기본값 false */
+  mapPublicIpOnLaunch?: boolean;
   subnets: SubnetSpec[];
 }
 

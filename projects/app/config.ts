@@ -54,6 +54,11 @@ function loadNetworkConfig(config: pulumi.Config): NetworkConfig {
         `network.subnetGroups entry needs name, public(true/false), subnets: ${JSON.stringify(group)}`,
       );
     }
+    if (group.mapPublicIpOnLaunch !== undefined && typeof group.mapPublicIpOnLaunch !== "boolean") {
+      throw new Error(
+        `network.subnetGroups.${group.name}.mapPublicIpOnLaunch must be true/false`,
+      );
+    }
   }
   return network;
 }

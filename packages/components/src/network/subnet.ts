@@ -5,8 +5,11 @@ export interface SubnetArgs {
   vpcId: pulumi.Input<string>;
   az: string;
   cidr: string;
-  /** public 서브넷이면 인스턴스에 공인 IP를 자동으로 붙인다. */
-  public: boolean;
+  /**
+   * 이 서브넷에서 띄우는 인스턴스에 공인 IP를 자동으로 붙일지 여부 (기본값 false).
+   * public 서브넷 여부(라우팅)와는 별개로 정한다.
+   */
+  mapPublicIpOnLaunch?: boolean;
 }
 
 /** 서브넷 1개 (public/private 공용) */
@@ -21,7 +24,7 @@ export function createSubnet(
       vpcId: args.vpcId,
       availabilityZone: args.az,
       cidrBlock: args.cidr,
-      mapPublicIpOnLaunch: args.public,
+      mapPublicIpOnLaunch: args.mapPublicIpOnLaunch ?? false,
       tags: { Name: name },
     },
     opts,
