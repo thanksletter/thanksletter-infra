@@ -2,6 +2,7 @@ import * as aws from "@pulumi/aws";
 import * as pulumi from "@pulumi/pulumi";
 import { createElasticIp } from "./elastic-ip";
 import { createInternetGateway } from "./internet-gateway";
+import { manageMainRouteTable } from "./main-route-table";
 import { createNatGateway } from "./nat-gateway";
 import { createDefaultRoute } from "./route";
 import { associateRouteTable, createRouteTable } from "./route-table";
@@ -34,6 +35,7 @@ export interface NetworkArgs {
 /**
  * VPC 한 벌을 조립한다.
  *
+ * - 메인 라우트 테이블: local 경로만 유지(연결이 빠진 서브넷의 안전한 기본값)
  * - public 서브넷: 라우트 테이블 1개 → Internet Gateway
  * - private 서브넷: AZ마다 라우트 테이블 1개 → NAT Gateway(natGateways에 따라)
  *   - none   : 기본 경로 없음(외부 인터넷 불가)
@@ -63,6 +65,12 @@ export class Network extends pulumi.ComponentResource {
     const protectedChild = { parent: this, protect: args.protect ?? false };
 
     const vpc = createVpc(naming("vpc"), { cidr: args.vpcCidr }, protectedChild);
+    // 메인 라우트 테이블은 local 경로만 두어, 연결이 빠진 서브넷이 외부로 열리지 않게 한다.
+    manageMainRouteTable(
+      naming("main-rt"),
+      { defaultRouteTableId: vpc.defaultRouteTableId },
+      protectedChild,
+    );
     const igw = createInternetGateway(naming("igw"), { vpcId: vpc.id }, protectedChild);
 
     // public 라우트 테이블 (모든 public 서브넷이 공유)
