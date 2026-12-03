@@ -12,7 +12,9 @@ import {
 export interface NetworkConfig {
   vpcCidr: string;
   natGateways: NatGatewayMode;
+  natGatewayAz?: string;
   subnetGroups: SubnetGroupSpec[];
+  protect?: boolean;
 }
 
 export interface AppConfig {
@@ -41,6 +43,12 @@ function loadNetworkConfig(config: pulumi.Config): NetworkConfig {
     throw new Error(
       `network.natGateways must be one of ${NAT_GATEWAY_MODES.join(", ")}: ${network.natGateways}`,
     );
+  }
+  if (network.natGatewayAz !== undefined && typeof network.natGatewayAz !== "string") {
+    throw new Error("network.natGatewayAz must be an AZ name (e.g. ap-northeast-2a)");
+  }
+  if (network.protect !== undefined && typeof network.protect !== "boolean") {
+    throw new Error("network.protect must be true/false");
   }
   if (!network.vpcCidr) {
     throw new Error("network.vpcCidr is required");
