@@ -1,0 +1,19 @@
+services:
+  infra:
+    build:
+      context: docker
+    image: thanksletter-infra:local
+    working_dir: /workspace
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - .:/workspace
+      - node_modules:/workspace/node_modules
+      - pulumi_home:/root/.pulumi
+    stdin_open: true
+    tty: true
+
+volumes:
+  node_modules:
+  pulumi_home:
