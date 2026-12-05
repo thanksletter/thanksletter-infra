@@ -5,3 +5,30 @@ config:
       Project: thanksletter
       Environment: shared
       ManagedBy: pulumi
+  thanksletter-shared:network:
+    vpcCidr: 10.0.0.0/16
+    natGateways: single
+    natGatewayAz: ap-northeast-2a
+    protect: true
+    subnetGroups:
+      - name: public
+        egress: internet
+        subnets:
+          - az: ap-northeast-2a
+            cidr: 10.0.1.0/24
+          - az: ap-northeast-2c
+            cidr: 10.0.3.0/24
+      - name: app
+        egress: nat
+        subnets:
+          - az: ap-northeast-2a
+            cidr: 10.0.11.0/24
+          - az: ap-northeast-2c
+            cidr: 10.0.12.0/24
+      - name: api
+        egress: nat
+        subnets:
+          - az: ap-northeast-2a
+            cidr: 10.0.21.0/24
+          - az: ap-northeast-2c
+            cidr: 10.0.22.0/24

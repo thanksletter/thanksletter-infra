@@ -1,12 +1,4 @@
-export * from "./types";
-export * from "./cidr";
-export * from "./validate";
-export * from "./vpc";
-export * from "./subnet";
-export * from "./internet-gateway";
-export * from "./elastic-ip";
-export * from "./nat-gateway";
-export * from "./route-table";
-export * from "./main-route-table";
-export * from "./route";
-export * from "./network";
+export * from "./spec";
+export { parseNetworkSpec, validateNetworkSpec } from "./validate";
+export * from "./resources";
+export { Network, type NetworkArgs } from "./network";
