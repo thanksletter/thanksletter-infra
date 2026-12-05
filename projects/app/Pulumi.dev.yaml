@@ -6,3 +6,30 @@ config:
       Environment: dev
       ManagedBy: pulumi
   thanksletter-app:sharedStack: organization/thanksletter-shared/main
+  thanksletter-app:network:
+    vpcCidr: 10.0.0.0/16
+    natGateways: none
+    natGatewayAz: ap-northeast-2a
+    protect: true
+    subnetGroups:
+      - name: public
+        public: true
+        subnets:
+          - az: ap-northeast-2a
+            cidr: 10.0.1.0/24
+          - az: ap-northeast-2c
+            cidr: 10.0.3.0/24
+      - name: app
+        public: false
+        subnets:
+          - az: ap-northeast-2a
+            cidr: 10.0.11.0/24
+          - az: ap-northeast-2c
+            cidr: 10.0.12.0/24
+      - name: api
+        public: false
+        subnets:
+          - az: ap-northeast-2a
+            cidr: 10.0.21.0/24
+          - az: ap-northeast-2c
+            cidr: 10.0.22.0/24
