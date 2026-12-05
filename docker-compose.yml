@@ -8,11 +8,8 @@ services:
       - path: .env
         required: false
     volumes:
-      # 저장소를 그대로 연결해 Windows에서 고친 코드가 바로 반영되게 한다.
       - .:/workspace
-      # node_modules는 Linux용으로 컨테이너 볼륨에 따로 둔다(Windows용과 섞이지 않게).
       - node_modules:/workspace/node_modules
-      # Pulumi 플러그인(AWS provider 등)을 매번 다시 받지 않게 캐시한다.
       - pulumi_home:/root/.pulumi
     stdin_open: true
     tty: true
