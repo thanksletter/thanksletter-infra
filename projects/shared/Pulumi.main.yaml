@@ -37,3 +37,4 @@ config:
     domainName: thanksletter.com
     subjectAlternativeNames:
       - "*.thanksletter.com"
+encryptionsalt: v1:LYQQQIwtLUA=:v1:xNcqQciK/QR62BLc:68kDMeDEoaMJ7Nw4DlWon6IWDjlXOA==
