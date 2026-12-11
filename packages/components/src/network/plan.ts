@@ -74,31 +74,34 @@ function planGroupRouteTables(
   group: SubnetGroupSpec,
   subnets: SubnetPlan[],
 ): RouteTablePlan[] {
-  if (group.egress === "internet") {
-    return [
-      {
-        name: `${name}-${group.name}-rt`,
-        subnets,
-        defaultRoute: { name: `${name}-${group.name}-default-route`, target: "internet" },
-      },
-    ];
-  }
-  if (group.egress === "none") {
-    return [{ name: `${name}-${group.name}-rt`, subnets }];
-  }
   const azs = [...new Set(subnets.map((s) => s.spec.az))];
   return azs.map((az) => {
     const suffix = azSuffix(az);
-    const natAz = spec.natGateways === "perAz" ? az : spec.natGatewayAz;
-    if (natAz === undefined) {
-      throw new Error(`${group.name}의 ${az} 라우트 테이블이 사용할 NAT Gateway가 없습니다`);
-    }
     return {
       name: `${name}-${group.name}-rt-${suffix}`,
       subnets: subnets.filter((s) => s.spec.az === az),
-      defaultRoute: { name: `${name}-${group.name}-default-route-${suffix}`, target: "nat", natAz },
+      defaultRoute: planDefaultRoute(spec, group, az, `${name}-${group.name}-default-route-${suffix}`),
     };
   });
+}
+
+function planDefaultRoute(
+  spec: NetworkSpec,
+  group: SubnetGroupSpec,
+  az: string,
+  routeName: string,
+): DefaultRoutePlan | undefined {
+  if (group.egress === "none") {
+    return undefined;
+  }
+  if (group.egress === "internet") {
+    return { name: routeName, target: "internet" };
+  }
+  const natAz = spec.natGateways === "perAz" ? az : spec.natGatewayAz;
+  if (natAz === undefined) {
+    throw new Error(`${group.name}의 ${az} 라우트 테이블이 사용할 NAT Gateway가 없습니다`);
+  }
+  return { name: routeName, target: "nat", natAz };
 }
 
 function checkDuplicateNames(plan: NetworkPlan): void {

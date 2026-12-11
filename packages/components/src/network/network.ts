@@ -13,18 +13,19 @@ import {
   manageMainRouteTable,
 } from "./resources";
 import type { NetworkSpec } from "./spec";
-import { parseNetworkSpec, validateNetworkSpec } from "./validate";
+import { parseNetworkSpec, subnetSuffix, validateNetworkSpec } from "./validate";
 
 export type NetworkArgs = NetworkSpec;
 
 export class Network extends pulumi.ComponentResource {
   readonly vpcId: pulumi.Output<string>;
-  readonly subnetIds: Record<string, pulumi.Output<string>[]>;
+  readonly subnetIds: Record<string, Record<string, pulumi.Output<string>>>;
   readonly natGatewayIds: pulumi.Output<string>[];
 
   constructor(name: string, args: NetworkArgs, opts?: pulumi.ComponentResourceOptions) {
     const spec = parseNetworkSpec(args, name);
     validateNetworkSpec(spec, aws.config.region);
+
     const plan = planNetwork(name, spec);
     super("thanksletter:network:Network", name, {}, opts);
     const child = { parent: this };
@@ -103,7 +104,11 @@ export class Network extends pulumi.ComponentResource {
     this.subnetIds = Object.fromEntries(
       spec.subnetGroups.map((group) => [
         group.name,
-        plan.subnets.filter((s) => s.group === group).map((s) => required(subnets, s, s.name).id),
+        Object.fromEntries(
+          plan.subnets
+            .filter((s) => s.group === group)
+            .map((s) => [subnetSuffix(s.spec), required(subnets, s, s.name).id]),
+        ),
       ]),
     );
     this.natGatewayIds = [...natGateways.values()].map((nat) => nat.id);
