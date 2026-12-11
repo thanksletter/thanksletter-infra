@@ -18,6 +18,8 @@ import { parseNetworkSpec, subnetSuffix, validateNetworkSpec } from "./validate"
 export type NetworkArgs = NetworkSpec;
 
 export class Network extends pulumi.ComponentResource {
+  static readonly TYPE = "thanksletter:network:Network";
+
   readonly vpcId: pulumi.Output<string>;
   readonly subnetIds: Record<string, Record<string, pulumi.Output<string>>>;
   readonly natGatewayIds: pulumi.Output<string>[];
@@ -27,7 +29,7 @@ export class Network extends pulumi.ComponentResource {
     validateNetworkSpec(spec, aws.config.region);
 
     const plan = planNetwork(name, spec);
-    super("thanksletter:network:Network", name, {}, opts);
+    super(Network.TYPE, name, {}, opts);
     const child = { parent: this };
     const protectedChild = { parent: this, protect: spec.protect ?? false };
 
