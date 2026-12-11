@@ -10,6 +10,7 @@
   ],
   "scripts": {
     "build": "npm run build --workspaces",
+    "test": "npm run test --workspaces --if-present",
     "bootstrap": "bash scripts/bootstrap.sh",
     "pulumi": "bash scripts/pulumi.sh",
     "preview:shared": "bash scripts/pulumi.sh -C projects/shared -s main preview",
