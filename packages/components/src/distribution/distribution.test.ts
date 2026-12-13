@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { before, describe, it } from "node:test";
-import { type MockInputs, type ResourceRecorder, recordPulumiMocks, valueOf } from "../pulumi-mocks";
+import { describe, it } from "node:test";
+import { type MockInputs, recordPulumiMocks } from "../pulumi-mocks";
 import { Distribution, type DistributionArgs } from "./distribution";
 
 const GET_ZONE_TOKEN = "aws:route53/getZone:getZone";
@@ -42,15 +42,14 @@ interface Origin {
   customOriginConfig: { originProtocolPolicy: string };
 }
 
-let recorder: ResourceRecorder;
-
 async function createDistribution(name: string): Promise<Created> {
-  const cdn = new Distribution(name, ARGS);
-  await valueOf(cdn.domainName);
-  return {
-    record: recorder.inputsOf(RECORD_TYPE, name)[0],
-    distribution: recorder.inputsOf(DISTRIBUTION_TYPE, name)[0],
-  };
+  const recorder = await recordPulumiMocks({
+    state: (type, _, inputs) => (type === RECORD_TYPE ? { fqdn: inputs.name } : {}),
+    calls: { [GET_ZONE_TOKEN]: (inputs) => ({ zoneId: ZONE_ID, name: inputs.name, privateZone: false }) },
+  });
+  new Distribution(name, ARGS);
+  await recorder.settle();
+  return { record: recorder.inputsOf(RECORD_TYPE)[0], distribution: recorder.inputsOf(DISTRIBUTION_TYPE)[0] };
 }
 
 function originOf(created: Created): Origin {
@@ -66,13 +65,6 @@ function cachedBehaviorsOf(created: Created): Behavior[] {
 }
 
 describe("CloudFront 배포", () => {
-  before(async () => {
-    recorder = await recordPulumiMocks({
-      state: (type, _, inputs) => (type === RECORD_TYPE ? { fqdn: inputs.name } : {}),
-      calls: { [GET_ZONE_TOKEN]: (inputs) => ({ zoneId: ZONE_ID, name: inputs.name, privateZone: false }) },
-    });
-  });
-
   describe("원본 레코드", () => {
     it("원본 도메인이 로드 밸런서를 가리키게 한다.", async () => {
       const created = await createDistribution("origin-record");
