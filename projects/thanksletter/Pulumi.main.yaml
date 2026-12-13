@@ -65,6 +65,15 @@ config:
         keep: 10
       protect: true
       retainOnDelete: true
+  thanksletter:githubActionsRoles:
+    deploy:
+      repository: thanksletter/thanksletter-infra
+      branches:
+        - main
+      managedPolicies:
+        - AdministratorAccess
+      maxSessionHours: 1
+      protect: true
   thanksletter:environments:
     dev:
       dns:

@@ -3,12 +3,14 @@ import {
   type BucketsSpec,
   type CertificateSpec,
   type EnvironmentsSpec,
+  type GithubActionsRolesSpec,
   type LoadBalancersSpec,
   type NetworkSpec,
   type RepositoriesSpec,
   parseBucketsSpec,
   parseCertificateSpec,
   parseEnvironmentsSpec,
+  parseGithubActionsRolesSpec,
   parseLoadBalancersSpec,
   parseNetworkSpec,
   parseRepositoriesSpec,
@@ -22,6 +24,7 @@ export interface ThanksletterConfig {
   loadBalancers: LoadBalancersSpec;
   repositories: RepositoriesSpec;
   buckets: BucketsSpec;
+  githubActionsRoles: GithubActionsRolesSpec;
   environments: EnvironmentsSpec;
 }
 
@@ -38,6 +41,7 @@ export function loadThanksletterConfig(): ThanksletterConfig {
     loadBalancers,
     repositories: parseRepositoriesSpec(config.requireObject("repositories")),
     buckets: parseBucketsSpec(config.requireObject("buckets")),
+    githubActionsRoles: parseGithubActionsRolesSpec(config.requireObject("githubActionsRoles")),
     environments,
   };
 }

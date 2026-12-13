@@ -5,5 +5,6 @@ export * from "./certificate";
 export * from "./load-balancer";
 export * from "./container-registry";
 export * from "./storage";
+export * from "./github-actions";
 export * from "./dns";
 export * from "./environment";
