@@ -23,8 +23,11 @@ const ARGS: DistributionArgs = {
   loadBalancerDnsName: "lb.ap-northeast-2.elb.amazonaws.com",
   loadBalancerZoneId: "ZWKZPGTI48KDX",
   originVerifyToken: "b".repeat(32),
+  webAclArn: null,
   protect: false,
 };
+
+const WEB_ACL_ARN = "arn:aws:wafv2:us-east-1:000000000000:global/webacl/thanksletter-waf-web/0";
 
 interface Created {
   record: MockInputs;
@@ -161,6 +164,20 @@ describe("CloudFront 배포", () => {
       const created = await createDistribution("price-class");
 
       assert.equal(created.distribution.priceClass, "PriceClass_200");
+    });
+  });
+
+  describe("WAF", () => {
+    it("Web ACL을 지정하면 배포에 연결한다.", async () => {
+      const created = await createDistribution("web-acl-on", { ...ARGS, webAclArn: WEB_ACL_ARN });
+
+      assert.equal(created.distribution.webAclId, WEB_ACL_ARN);
+    });
+
+    it("Web ACL을 지정하지 않으면 연결하지 않는다.", async () => {
+      const created = await createDistribution("web-acl-off");
+
+      assert.equal(created.distribution.webAclId, undefined);
     });
   });
 

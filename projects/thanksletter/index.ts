@@ -25,6 +25,8 @@ import {
   Network,
   Repository,
   resourceName,
+  WebAcl,
+  webAclFor,
 } from "@thanksletter/components";
 import { loadThanksletterConfig } from "./config";
 
@@ -113,6 +115,22 @@ function originVerify(env: Env, loadBalancer: string): OriginVerify | null {
   };
 }
 
+const webAcls = new Map(
+  Object.entries(config.webAcls).map(([key, spec]) => [
+    key,
+    new WebAcl(
+      resourceName(`waf-${key}`),
+      { ...spec, webAclName: resourceName(`waf-${key}`) },
+      { providers: { aws: edgeProvider } },
+    ),
+  ]),
+);
+
+function webAclArnFor(distribution: string): pulumi.Output<string> | null {
+  const key = webAclFor(config.webAcls, distribution);
+  return key === null ? null : (webAcls.get(key)?.arn ?? null);
+}
+
 const distributions = new Map(
   Object.entries(config.distributions).map(([key, spec]) => {
     const loadBalancer = requireLoadBalancer(spec.loadBalancer);
@@ -129,6 +147,7 @@ const distributions = new Map(
         originVerifyToken: config.distributionSecrets.apply(
           (secrets) => requireDistributionSecret(secrets, key).originVerifyToken,
         ),
+        webAclArn: webAclArnFor(key),
       }),
     ] as const;
   }),
@@ -274,6 +293,9 @@ export const githubActionsRoleArns = pulumi.secret(
 export const domains = Object.fromEntries(environmentRecords);
 export const distributionDomainNames = Object.fromEntries(
   [...distributions].map(([key, distribution]) => [key, distribution.domainName]),
+);
+export const webAclArns = pulumi.secret(
+  Object.fromEntries([...webAcls].map(([key, webAcl]) => [key, webAcl.arn])),
 );
 export const clusterName = cluster.clusterName;
 export const databaseEndpoints = pulumi.secret(

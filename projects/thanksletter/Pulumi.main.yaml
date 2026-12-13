@@ -68,6 +68,24 @@ config:
       cachedPaths:
         - /_next/static/*
         - /images/*
+  thanksletter:webAcls:
+    web:
+      distributions:
+        - web-dev
+        - web-prod
+      managedRules:
+        - name: AWSManagedRulesAmazonIpReputationList
+          action: count
+        - name: AWSManagedRulesCommonRuleSet
+          action: count
+        - name: AWSManagedRulesKnownBadInputsRuleSet
+          action: count
+      rateLimit:
+        limit: 1000
+        windowSeconds: 300
+        action: count
+      logRetentionDays: 7
+      protect: false
   thanksletter:repositories:
     web:
       imageTagMutability: IMMUTABLE
