@@ -3,6 +3,8 @@ import {
   type BucketsSpec,
   type CertificateSpec,
   type ContainerPortsSpec,
+  type DatabaseSecretsSpec,
+  type DatabasesSpec,
   type EnvironmentsSpec,
   type GithubActionsRolesSpec,
   type LoadBalancersSpec,
@@ -12,6 +14,8 @@ import {
   parseBucketsSpec,
   parseCertificateSpec,
   parseContainerPortsSpec,
+  parseDatabaseSecretsSpec,
+  parseDatabasesSpec,
   parseEnvironmentsSpec,
   parseGithubActionsRolesSpec,
   parseLoadBalancersSpec,
@@ -19,6 +23,8 @@ import {
   parseRepositoriesSpec,
   parseServicesSpec,
   validateContainerPortsSpec,
+  validateDatabaseSecretsSpec,
+  validateDatabasesSpec,
   validateGithubActionsRolesSpec,
   validateEnvironmentsSpec,
   validateLoadBalancersSpec,
@@ -35,6 +41,8 @@ export interface ThanksletterConfig {
   environments: EnvironmentsSpec;
   services: ServicesSpec;
   containerPorts: pulumi.Output<ContainerPortsSpec>;
+  databases: DatabasesSpec;
+  databaseSecrets: pulumi.Output<DatabaseSecretsSpec>;
 }
 
 export function loadThanksletterConfig(): ThanksletterConfig {
@@ -50,6 +58,8 @@ export function loadThanksletterConfig(): ThanksletterConfig {
   validateServicesSpec(services, { network, certificate, loadBalancers, repositories, environments });
   const githubActionsRoles = parseGithubActionsRolesSpec(config.requireObject("githubActionsRoles"));
   validateGithubActionsRolesSpec(githubActionsRoles, { repositories, services });
+  const databases = parseDatabasesSpec(config.requireObject("databases"));
+  validateDatabasesSpec(databases, { network, services });
   return {
     network,
     certificate,
@@ -63,6 +73,12 @@ export function loadThanksletterConfig(): ThanksletterConfig {
       const containerPorts = parseContainerPortsSpec(value);
       validateContainerPortsSpec(containerPorts, services);
       return containerPorts;
+    }),
+    databases,
+    databaseSecrets: config.requireSecretObject<unknown>("databaseSecrets").apply((value) => {
+      const databaseSecrets = parseDatabaseSecretsSpec(value);
+      validateDatabaseSecretsSpec(databaseSecrets, databases);
+      return databaseSecrets;
     }),
   };
 }

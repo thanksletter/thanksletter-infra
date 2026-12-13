@@ -6,6 +6,8 @@ import {
   Certificate,
   Cluster,
   type ContainerPortsSpec,
+  Database,
+  type DatabaseSecretsSpec,
   type EcsDeploySpec,
   type EcsDeployTargets,
   type Env,
@@ -122,7 +124,35 @@ function ecsDeployTargets(spec: EcsDeploySpec | null): EcsDeployTargets | null {
     executionRoleArns: targets.map((service) => service.executionRoleArn),
   };
 }
+function requireDatabaseSecret(secrets: DatabaseSecretsSpec, key: string): DatabaseSecretsSpec[string] {
+  const secret = secrets[key];
+  if (secret === undefined) {
+    throw new Error(`${key} 데이터베이스의 비밀 설정이 없습니다.`);
+  }
+  return secret;
+}
 
+const databases = new Map(
+  Object.entries(config.databases).map(([key, spec]) => {
+    const secret = config.databaseSecrets.apply((secrets) => requireDatabaseSecret(secrets, key));
+    return [
+      key,
+      new Database(resourceName(`db-${key}`), {
+        ...spec,
+        identifier: resourceName(key),
+        vpcId: network.vpcId,
+        subnetIds: Object.values(network.subnetIds[spec.subnetGroup]),
+        clientSecurityGroupIds: spec.clients.flatMap((client) =>
+          [...config.services[client].environments.keys()].map((env) => requireService(client, env).securityGroup.id),
+        ),
+        port: secret.port,
+        masterUsername: secret.masterUsername,
+        backupWindow: secret.backupWindow,
+        maintenanceWindow: secret.maintenanceWindow,
+      }),
+    ] as const;
+  }),
+);
 
 const githubOidcProvider = new GithubOidcProvider(resourceName("github-oidc"), {
   protect: Object.values(config.githubActionsRoles).some((spec) => spec.protect),
@@ -170,6 +200,12 @@ export const githubActionsRoleArns = pulumi.secret(
 );
 export const domains = Object.fromEntries(environmentRecords);
 export const clusterName = cluster.clusterName;
+export const databaseEndpoints = pulumi.secret(
+  Object.fromEntries([...databases].map(([key, database]) => [key, database.endpoint])),
+);
+export const databaseSecretArns = pulumi.secret(
+  Object.fromEntries([...databases].map(([key, database]) => [key, database.masterUserSecretArn])),
+);
 export const serviceTaskFamilies = Object.fromEntries(
   [...services].map(([name, service]) => [name, service.taskDefinitionFamily]),
 );

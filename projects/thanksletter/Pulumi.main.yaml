@@ -31,6 +31,13 @@ config:
             cidr: 10.0.21.0/24
           - az: ap-northeast-2c
             cidr: 10.0.22.0/24
+      - name: db
+        egress: none
+        subnets:
+          - az: ap-northeast-2a
+            cidr: 10.0.31.0/24
+          - az: ap-northeast-2c
+            cidr: 10.0.32.0/24
   thanksletter:certificate:
     zoneName: thanksletter.com
     domainName: thanksletter.com
@@ -110,4 +117,21 @@ config:
           - dev.thanksletter.com
   thanksletter:containerPorts:
     secure: v1:CIPuHvsgqelfQF46:0216WpSb+KNR4PhQ3UO+WRbHt2Y2NjurPC35KJBB51Zknaat
+  thanksletter:databases:
+    main:
+      engineVersion: "8.4"
+      instanceClass: db.t4g.micro
+      allocatedStorage: 20
+      maxAllocatedStorage: 100
+      subnetGroup: db
+      backupRetentionDays: 7
+      parameters:
+        character_set_server: utf8mb4
+        collation_server: utf8mb4_unicode_ci
+        time_zone: Asia/Seoul
+        max_connections: "200"
+        require_secure_transport: "ON"
+      protect: true
+  thanksletter:databaseSecrets:
+    secure: v1:iwBR60J9ScYHAmIz:WHyg8cuJugvafZfE2Wh6GrP0vq4PtVI+H0OxKG0TBXSzLhBbCQrNLQL1USEHe4LoS4yn50CrT1ygXfQlLR53Sy53JDelYXJgLmDW5KoO0PyYsYMJ/qyCF0aXqgYus2hXUZq83RLa7J3wxEwwKskKw76IfCWKxqfn8MIiF8krFV7dWftNe6iepF2bCr+p
 encryptionsalt: v1:LYQQQIwtLUA=:v1:xNcqQciK/QR62BLc:68kDMeDEoaMJ7Nw4DlWon6IWDjlXOA==
