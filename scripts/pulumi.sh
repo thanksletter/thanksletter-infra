@@ -11,9 +11,6 @@ set -a
 set +a
 export AWS_REGION="${AWS_REGION:-ap-northeast-2}"
 
-if [ -z "${PULUMI_BACKEND_URL:-}" ]; then
-  ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
-  export PULUMI_BACKEND_URL="s3://thanksletter-pulumi-state-$ACCOUNT_ID?region=$AWS_REGION"
-fi
+export PULUMI_BACKEND_URL="${PULUMI_BACKEND_URL:-s3://thanksletter-pulumi-state?region=$AWS_REGION}"
 
 exec pulumi "$@"

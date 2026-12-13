@@ -1,10 +1,12 @@
 import * as pulumi from "@pulumi/pulumi";
 import {
+  type BucketsSpec,
   type CertificateSpec,
   type EnvironmentsSpec,
   type LoadBalancersSpec,
   type NetworkSpec,
   type RepositoriesSpec,
+  parseBucketsSpec,
   parseCertificateSpec,
   parseEnvironmentsSpec,
   parseLoadBalancersSpec,
@@ -19,6 +21,7 @@ export interface ThanksletterConfig {
   certificate: CertificateSpec;
   loadBalancers: LoadBalancersSpec;
   repositories: RepositoriesSpec;
+  buckets: BucketsSpec;
   environments: EnvironmentsSpec;
 }
 
@@ -34,6 +37,7 @@ export function loadThanksletterConfig(): ThanksletterConfig {
     certificate: parseCertificateSpec(config.requireObject("certificate")),
     loadBalancers,
     repositories: parseRepositoriesSpec(config.requireObject("repositories")),
+    buckets: parseBucketsSpec(config.requireObject("buckets")),
     environments,
   };
 }

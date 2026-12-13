@@ -57,6 +57,14 @@ config:
         - tagStatus: untagged
           expireDays: 7
       protect: true
+  thanksletter:buckets:
+    pulumi-state:
+      versioning: true
+      noncurrentVersions:
+        expireDays: 30
+        keep: 10
+      protect: true
+      retainOnDelete: true
   thanksletter:environments:
     dev:
       dns:
