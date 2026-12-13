@@ -6,3 +6,4 @@ config:
       Environment: dev
       ManagedBy: pulumi
   thanksletter-app:sharedStack: organization/thanksletter-shared/main
+encryptionsalt: v1:l7CTjo1Kz/g=:v1:AoJzxFp3DsKDyfGP:YJpLkibRbu/C/iaP5cqkmshODlli2w==

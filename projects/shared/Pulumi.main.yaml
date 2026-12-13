@@ -32,3 +32,10 @@ config:
             cidr: 10.0.21.0/24
           - az: ap-northeast-2c
             cidr: 10.0.22.0/24
+  thanksletter-shared:certificate:
+    zoneName: thanksletter.com
+    domainName: thanksletter.com
+    protect: true
+    subjectAlternativeNames:
+      - "*.thanksletter.com"
+encryptionsalt: v1:LYQQQIwtLUA=:v1:xNcqQciK/QR62BLc:68kDMeDEoaMJ7Nw4DlWon6IWDjlXOA==
