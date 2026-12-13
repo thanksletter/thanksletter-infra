@@ -16,6 +16,7 @@ const ENCRYPTION_TYPE =
   "aws:s3/bucketServerSideEncryptionConfiguration:BucketServerSideEncryptionConfiguration";
 const POLICY_TYPE = "aws:s3/bucketPolicy:BucketPolicy";
 const LIFECYCLE_TYPE = "aws:s3/bucketLifecycleConfiguration:BucketLifecycleConfiguration";
+const CORS_TYPE = "aws:s3/bucketCorsConfiguration:BucketCorsConfiguration";
 
 type Inputs = Record<string, unknown>;
 
@@ -47,6 +48,7 @@ const ARGS: BucketArgs = {
   bucketName: "thanksletter-pulumi-state",
   versioning: true,
   noncurrentVersions: { expireDays: 30, keep: 10 },
+  cors: null,
   protect: false,
   retainOnDelete: false,
 };
@@ -396,6 +398,46 @@ describe("S3 버킷 컴포넌트", () => {
         assert.equal(options.protect, false, name);
         assert.equal(options.retainOnDelete, false, name);
       }
+    });
+  });
+
+  describe("CORS 설정을 지정하지 않으면", () => {
+    it("CORS 설정을 생성하지 않는다.", async () => {
+      const created = await createBucket("cors-none", ARGS);
+
+      assert.equal(created.byType.get(CORS_TYPE), undefined);
+    });
+  });
+
+  describe("CORS 설정을 지정하면", () => {
+    const CORS_ARGS: BucketArgs = {
+      ...ARGS,
+      bucketName: "thanksletter-uploads",
+      cors: {
+        allowedOrigins: ["https://app.example.com"],
+        allowedMethods: ["GET", "PUT"],
+        allowedHeaders: ["Content-Type"],
+        maxAgeSeconds: 600,
+      },
+    };
+
+    it("지정한 출처, 메서드, 헤더만 허용한다.", async () => {
+      const created = await createBucket("cors-rule", CORS_ARGS);
+
+      assert.deepEqual(only(created, CORS_TYPE).corsRules, [
+        {
+          allowedOrigins: ["https://app.example.com"],
+          allowedMethods: ["GET", "PUT"],
+          allowedHeaders: ["Content-Type"],
+          maxAgeSeconds: 600,
+        },
+      ]);
+    });
+
+    it("생성한 버킷에 적용한다.", async () => {
+      const created = await createBucket("cors-bucket", CORS_ARGS);
+
+      assert.equal(only(created, CORS_TYPE).bucket, "thanksletter-uploads");
     });
   });
 });
