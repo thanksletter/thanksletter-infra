@@ -5,13 +5,13 @@ import { parseServicesSpec } from "../container-service";
 import { parseGithubActionsRolesSpec, validateGithubActionsRolesSpec } from "./validate";
 
 const ROLE = {
-  repository: "thanksletter/thanksletter-infra",
+  repository: "thanksletter@100/thanksletter-infra@200",
   branches: ["main"],
   managedPolicies: ["AdministratorAccess"],
 };
 
 const WEB_DEPLOY = {
-  repository: "thanksletter/thanksletter-web",
+  repository: "thanksletter@100/thanksletter-web@300",
   branches: ["dev"],
   ecsDeploy: { repositories: ["web"], services: { web: ["dev"] } },
 };
@@ -48,12 +48,12 @@ describe("GitHub Actions 역할 설정", () => {
     });
   });
 
-  describe("저장소가 소유자/저장소 형식이 아니면", () => {
-    for (const repository of ["thanksletter", "thanksletter/infra/extra", "thanksletter/*"]) {
+  describe("저장소가 소유자@소유자ID/저장소@저장소ID 형식이 아니면", () => {
+    for (const repository of ["thanksletter/thanksletter-infra", "thanksletter@100/thanksletter-infra", "thanksletter@abc/thanksletter-infra@200", "thanksletter@100/*@200"]) {
       it(`${repository}는 오류가 발생한다.`, () => {
         assert.throws(
           () => parseGithubActionsRolesSpec({ deploy: { ...ROLE, repository } }),
-          /githubActionsRoles\.deploy\.repository: 소유자\/저장소 형식/,
+          /githubActionsRoles\.deploy\.repository: 소유자@소유자ID\/저장소@저장소ID 형식/,
         );
       });
     }
