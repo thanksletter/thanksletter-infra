@@ -290,7 +290,9 @@ export const domains = Object.fromEntries(environmentRecords);
 export const distributionDomainNames = Object.fromEntries(
   [...distributions].map(([key, distribution]) => [key, distribution.domainName]),
 );
-export const webAclArns = Object.fromEntries([...webAcls].map(([key, webAcl]) => [key, webAcl.arn]));
+export const webAclArns = pulumi.secret(
+  Object.fromEntries([...webAcls].map(([key, webAcl]) => [key, webAcl.arn])),
+);
 export const clusterName = cluster.clusterName;
 export const databaseEndpoints = pulumi.secret(
   Object.fromEntries([...databases].map(([key, database]) => [key, database.endpoint])),
