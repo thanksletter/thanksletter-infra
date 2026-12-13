@@ -53,6 +53,7 @@ describe("별칭 레코드 컴포넌트", () => {
     zoneName: "thanksletter.com",
     records: ["dev.thanksletter.com", "dev-api.thanksletter.com"],
     target: { dnsName: "lb.ap-northeast-2.elb.amazonaws.com", zoneId: "ZWKZPGTI48KDX" },
+    ipv6: false,
   };
 
   it("공개 호스팅 영역을 영역 이름으로 조회한다.", async () => {
@@ -80,5 +81,41 @@ describe("별칭 레코드 컴포넌트", () => {
       })),
     );
     assert.deepEqual(fqdns, ["dev.thanksletter.com", "dev-api.thanksletter.com"]);
+  });
+
+  describe("IPv6를 활성화하면", () => {
+    const ipv6Args: AliasRecordsArgs = {
+      ...args,
+      target: { dnsName: "d111111abcdef8.cloudfront.net", zoneId: "Z2FDTNDATAQYW2" },
+      ipv6: true,
+    };
+
+    it("도메인마다 A와 AAAA 별칭 레코드를 생성한다.", async () => {
+      const { records } = await createRecords("ipv6-records", ipv6Args);
+
+      assert.deepEqual(
+        records.map((record) => [record.name, record.type]),
+        [
+          ["dev.thanksletter.com", "A"],
+          ["dev-api.thanksletter.com", "A"],
+          ["dev.thanksletter.com", "AAAA"],
+          ["dev-api.thanksletter.com", "AAAA"],
+        ],
+      );
+    });
+
+    it("AAAA 레코드도 같은 대상을 가리킨다.", async () => {
+      const { records } = await createRecords("ipv6-target", ipv6Args);
+
+      assert.deepEqual(records[2].aliases, [
+        { name: "d111111abcdef8.cloudfront.net", zoneId: "Z2FDTNDATAQYW2", evaluateTargetHealth: true },
+      ]);
+    });
+
+    it("도메인 이름은 A 레코드 기준으로 한 번씩만 반환한다.", async () => {
+      const { fqdns } = await createRecords("ipv6-fqdns", ipv6Args);
+
+      assert.deepEqual(fqdns, ["dev.thanksletter.com", "dev-api.thanksletter.com"]);
+    });
   });
 });

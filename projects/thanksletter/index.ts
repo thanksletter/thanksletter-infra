@@ -248,6 +248,7 @@ const environmentRecords = [...config.environments].flatMap(([env, spec]) => {
       target instanceof Distribution
         ? { dnsName: target.domainName, zoneId: target.hostedZoneId }
         : { dnsName: target.dnsName, zoneId: target.zoneId },
+    ipv6: target instanceof Distribution,
   });
   return [[env, records.fqdns] as const];
 });
