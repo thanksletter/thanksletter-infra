@@ -17,7 +17,8 @@ case "$RESULT" in
 esac
 
 RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
-TITLE="$(printf '%s' "${CHANGE_TITLE:-$GITHUB_SHA}" | head -n 1)"
+TITLE="${CHANGE_TITLE:-$GITHUB_SHA}"
+TITLE="${TITLE%%$'\n'*}"
 URL="${CHANGE_URL:-${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/commit/${GITHUB_SHA}}"
 
 PAYLOAD="$(jq -n \

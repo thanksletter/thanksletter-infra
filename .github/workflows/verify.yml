@@ -13,8 +13,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Docker 이미지 빌드
+      - name: Build Docker Image
         run: docker compose build infra
 
-      - name: 의존성 설치, 빌드, 테스트, 스크립트 문법 검증
-        run: docker compose run --rm -T infra bash -c "npm ci && npm run build && npm test && bash -n scripts/*.sh"
+      - name: Install, Build, Test, Shell Syntax Check
+        run: docker compose run --rm -T infra bash -c 'npm ci && npm run build && npm test && for script in scripts/*.sh; do bash -n "$script" || exit 1; done'

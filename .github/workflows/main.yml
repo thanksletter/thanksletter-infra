@@ -18,14 +18,20 @@ jobs:
   deploy:
     needs: verify
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 35
     permissions:
       contents: read
       id-token: write
     steps:
       - uses: actions/checkout@v4
 
-      - name: AWS 자격 증명 발급
+      - name: Build Docker Image
+        run: docker compose build infra
+
+      - name: Install Dependencies
+        run: docker compose run --rm -T infra npm ci
+
+      - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
@@ -33,17 +39,15 @@ jobs:
           role-duration-seconds: 1800
           mask-aws-account-id: true
 
-      - name: Docker 이미지 빌드
-        run: docker compose build infra
-
-      - name: AWS 반영
+      - name: Pulumi Up
+        timeout-minutes: 25
         env:
           PULUMI_CONFIG_PASSPHRASE: ${{ secrets.PULUMI_CONFIG_PASSPHRASE }}
         run: >-
           docker compose run --rm -T
           -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN -e AWS_REGION
           -e PULUMI_CONFIG_PASSPHRASE
-          infra bash -c "npm ci && npm run pulumi -- -C projects/thanksletter -s main up --yes --non-interactive"
+          infra npm run pulumi -- -C projects/thanksletter -s main up --yes --non-interactive
 
   notify:
     needs: [verify, deploy]
@@ -52,7 +56,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: 슬랙 알림
+      - name: Deploy Result Slack Notify
         env:
           SLACK_WEBHOOK: ${{ secrets.PROD_DEPLOY_WEBHOOK }}
           RESULT: ${{ needs.verify.result == 'success' && needs.deploy.result || needs.verify.result }}

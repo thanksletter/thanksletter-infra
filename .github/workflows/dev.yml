@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: 슬랙 알림
+      - name: Verify Result Slack Notify
         env:
           SLACK_WEBHOOK: ${{ secrets.DEV_DEPLOY_WEBHOOK }}
           RESULT: ${{ needs.verify.result }}
