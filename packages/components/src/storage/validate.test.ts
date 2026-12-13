@@ -17,6 +17,7 @@ describe("S3 버킷 설정 검증", () => {
         "pulumi-state": {
           versioning: false,
           noncurrentVersions: { expireDays: 60, keep: 5 },
+          cors: null,
           protect: true,
           retainOnDelete: true,
         },
@@ -29,6 +30,7 @@ describe("S3 버킷 설정 검증", () => {
       uploads: {
         versioning: true,
         noncurrentVersions: { expireDays: 30, keep: 10 },
+        cors: null,
         protect: false,
         retainOnDelete: false,
       },
@@ -99,5 +101,57 @@ describe("S3 버킷 설정 검증", () => {
 
   it("허용되지 않은 설정 키가 있으면 오류가 발생한다.", () => {
     assert.throws(() => parseBucketsSpec({ uploads: { acl: "private" } }), /buckets\.uploads\.acl/);
+  });
+
+  describe("CORS 설정", () => {
+    const CORS = {
+      allowedOrigins: ["https://app.example.com"],
+      allowedMethods: ["GET", "PUT"],
+      allowedHeaders: ["Content-Type"],
+    };
+
+    describe("최대 캐시 시간을 지정하지 않으면", () => {
+      it("3000초를 사용한다.", () => {
+        const buckets = parseBucketsSpec({ uploads: { cors: CORS } });
+
+        assert.equal(buckets.uploads.cors?.maxAgeSeconds, 3000);
+      });
+    });
+
+    describe("출처가 https 주소가 아니면", () => {
+      it("오류가 발생한다.", () => {
+        assert.throws(
+          () => parseBucketsSpec({ uploads: { cors: { ...CORS, allowedOrigins: ["http://app.example.com"] } } }),
+          /buckets\.uploads\.cors\.allowedOrigins\[0\]: http:\/\/app\.example\.com 는 경로 없는 https 주소여야 합니다/,
+        );
+      });
+    });
+
+    describe("출처에 경로가 있으면", () => {
+      it("오류가 발생한다.", () => {
+        assert.throws(
+          () => parseBucketsSpec({ uploads: { cors: { ...CORS, allowedOrigins: ["https://app.example.com/"] } } }),
+          /buckets\.uploads\.cors\.allowedOrigins\[0\]/,
+        );
+      });
+    });
+
+    describe("허용하지 않는 메서드를 지정하면", () => {
+      it("오류가 발생한다.", () => {
+        assert.throws(
+          () => parseBucketsSpec({ uploads: { cors: { ...CORS, allowedMethods: ["DELETE"] } } }),
+          /buckets\.uploads\.cors\.allowedMethods\[0\]: GET, HEAD, PUT 중 하나여야 합니다/,
+        );
+      });
+    });
+
+    describe("헤더 이름이 올바르지 않으면", () => {
+      it("오류가 발생한다.", () => {
+        assert.throws(
+          () => parseBucketsSpec({ uploads: { cors: { ...CORS, allowedHeaders: ["Content Type"] } } }),
+          /buckets\.uploads\.cors\.allowedHeaders\[0\]: Content Type 는 올바른 헤더 이름이 아닙니다/,
+        );
+      });
+    });
   });
 });

@@ -95,6 +95,30 @@ config:
         keep: 10
       protect: true
       retainOnDelete: true
+    dev-note-photos:
+      versioning: false
+      cors:
+        allowedOrigins:
+          - https://dev.thanksletter.com
+        allowedMethods:
+          - GET
+          - PUT
+        allowedHeaders:
+          - Content-Type
+      protect: false
+      retainOnDelete: false
+    prod-note-photos:
+      versioning: false
+      cors:
+        allowedOrigins:
+          - https://thanksletter.com
+        allowedMethods:
+          - GET
+          - PUT
+        allowedHeaders:
+          - Content-Type
+      protect: true
+      retainOnDelete: true
   thanksletter:githubActionsRoles:
     deploy:
       repository: thanksletter@358311221/thanksletter-infra@1462868869
