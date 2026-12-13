@@ -9,7 +9,7 @@ export interface AliasTarget {
   zoneId: pulumi.Input<string>;
 }
 
-export interface AliasRecordsArgs extends Omit<DnsSpec, "loadBalancer"> {
+export interface AliasRecordsArgs extends Omit<DnsSpec, "loadBalancer" | "distribution"> {
   target: AliasTarget;
 }
 

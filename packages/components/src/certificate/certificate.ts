@@ -6,7 +6,9 @@ import { validationDomain } from "./validate";
 const VALIDATION_METHOD = "DNS";
 const VALIDATION_RECORD_TTL = 300;
 
-export type CertificateArgs = CertificateSpec;
+export interface CertificateArgs extends CertificateSpec {
+  createValidationRecords: boolean;
+}
 
 export class Certificate extends pulumi.ComponentResource {
   static readonly TYPE = "thanksletter:certificate:Certificate";
@@ -32,7 +34,8 @@ export class Certificate extends pulumi.ComponentResource {
     );
 
     const domains = [args.domainName, ...args.subjectAlternativeNames];
-    const records = [...new Set(domains.map(validationDomain))].map((domain) => {
+    const validationDomains = args.createValidationRecords ? [...new Set(domains.map(validationDomain))] : [];
+    const records = validationDomains.map((domain) => {
       const option = certificate.domainValidationOptions.apply((options) => {
         const found = options.find((o) => validationDomain(o.domainName) === domain);
         if (!found) {
@@ -57,7 +60,7 @@ export class Certificate extends pulumi.ComponentResource {
       `${name}-validation`,
       {
         certificateArn: certificate.arn,
-        validationRecordFqdns: records.map((record) => record.fqdn),
+        validationRecordFqdns: args.createValidationRecords ? records.map((record) => record.fqdn) : undefined,
       },
       child,
     );
