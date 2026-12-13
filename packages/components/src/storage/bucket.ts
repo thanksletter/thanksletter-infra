@@ -133,7 +133,7 @@ export class Bucket extends pulumi.ComponentResource {
         rules: [
           {
             applyServerSideEncryptionByDefault: { sseAlgorithm: ENCRYPTION_ALGORITHM },
-            bucketKeyEnabled: true,
+            bucketKeyEnabled: false,
           },
         ],
       },

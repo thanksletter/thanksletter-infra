@@ -234,11 +234,11 @@ describe("S3 버킷 컴포넌트", () => {
       assert.deepEqual(rule.applyServerSideEncryptionByDefault, { sseAlgorithm: "AES256" });
     });
 
-    it("암호화 요청 비용을 줄이는 버킷 키를 활성화한다.", async () => {
+    it("KMS 암호화에만 효과가 있는 버킷 키는 비활성화한다.", async () => {
       const created = await createBucket("bucket-encryption-key", ARGS);
       const [rule] = only(created, ENCRYPTION_TYPE).rules as Inputs[];
 
-      assert.equal(rule.bucketKeyEnabled, true);
+      assert.equal(rule.bucketKeyEnabled, false);
     });
   });
 
