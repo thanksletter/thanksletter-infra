@@ -15,6 +15,7 @@ describe("DNS 설정 검증", () => {
       loadBalancer: "public",
       distribution: null,
       records: ["dev.thanksletter.com", "thanksletter.com"],
+      redirects: [],
     });
   });
 
@@ -27,6 +28,59 @@ describe("DNS 설정 검증", () => {
     });
 
     assert.equal(spec.distribution, "web");
+  });
+
+  it("리디렉션 도메인을 소문자로 읽는다.", () => {
+    const spec = parseDnsSpec({
+      zoneName: "thanksletter.com",
+      loadBalancer: "public",
+      distribution: "web",
+      records: ["thanksletter.com"],
+      redirects: ["WWW.thanksletter.com"],
+    });
+
+    assert.deepEqual(spec.redirects, ["www.thanksletter.com"]);
+  });
+
+  it("배포 없이 리디렉션을 지정하면 오류가 발생한다.", () => {
+    assert.throws(
+      () =>
+        parseDnsSpec({
+          zoneName: "thanksletter.com",
+          loadBalancer: "public",
+          records: ["thanksletter.com"],
+          redirects: ["www.thanksletter.com"],
+        }),
+      /dns\.redirects: 리디렉션은 CloudFront 배포를 지정한 경우에만 사용할 수 있습니다/,
+    );
+  });
+
+  it("영역 밖의 리디렉션 도메인이면 오류가 발생한다.", () => {
+    assert.throws(
+      () =>
+        parseDnsSpec({
+          zoneName: "thanksletter.com",
+          loadBalancer: "public",
+          distribution: "web",
+          records: ["thanksletter.com"],
+          redirects: ["www.example.com"],
+        }),
+      /dns\.redirects: www\.example\.com 은 thanksletter\.com 영역의 도메인이 아닙니다/,
+    );
+  });
+
+  it("레코드와 같은 리디렉션 도메인이면 오류가 발생한다.", () => {
+    assert.throws(
+      () =>
+        parseDnsSpec({
+          zoneName: "thanksletter.com",
+          loadBalancer: "public",
+          distribution: "web",
+          records: ["thanksletter.com"],
+          redirects: ["thanksletter.com"],
+        }),
+      /dns\.redirects: thanksletter\.com 이 중복되었습니다/,
+    );
   });
 
   it("영역 밖의 도메인이면 오류가 발생한다.", () => {

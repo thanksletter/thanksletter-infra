@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { type MockInputs, recordPulumiMocks } from "../pulumi-mocks";
-import { Distribution, type DistributionArgs } from "./distribution";
+import { Distribution, type DistributionArgs, redirectFunctionCode } from "./distribution";
 
 const GET_ZONE_TOKEN = "aws:route53/getZone:getZone";
 const RECORD_TYPE = "aws:route53/record:Record";
 const DISTRIBUTION_TYPE = "aws:cloudfront/distribution:Distribution";
+const FUNCTION_TYPE = "aws:cloudfront/function:Function";
 const ZONE_ID = "Z000000000";
 const CACHING_OPTIMIZED = "658327ea-f89d-4fab-a63d-7e88639e58f6";
 const CACHING_DISABLED = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad";
@@ -15,6 +16,7 @@ const ARGS: DistributionArgs = {
   zoneName: "thanksletter.com",
   originDomain: "origin.thanksletter.com",
   aliases: ["dev.thanksletter.com"],
+  redirects: {},
   cachedPaths: ["/_next/static/*", "/images/*"],
   priceClass: "PriceClass_200",
   certificateArn: "arn:aws:acm:us-east-1:000000000000:certificate/edge",
@@ -27,10 +29,12 @@ const ARGS: DistributionArgs = {
 interface Created {
   record: MockInputs;
   distribution: MockInputs;
+  functions: MockInputs[];
 }
 
 interface Behavior {
   pathPattern?: string;
+  functionAssociations?: unknown[];
   allowedMethods: string[];
   cachePolicyId: string;
   originRequestPolicyId: string;
@@ -42,14 +46,18 @@ interface Origin {
   customOriginConfig: { originProtocolPolicy: string };
 }
 
-async function createDistribution(name: string): Promise<Created> {
+async function createDistribution(name: string, args: DistributionArgs = ARGS): Promise<Created> {
   const recorder = await recordPulumiMocks({
     state: (type, _, inputs) => (type === RECORD_TYPE ? { fqdn: inputs.name } : {}),
     calls: { [GET_ZONE_TOKEN]: (inputs) => ({ zoneId: ZONE_ID, name: inputs.name, privateZone: false }) },
   });
-  new Distribution(name, ARGS);
+  new Distribution(name, args);
   await recorder.settle();
-  return { record: recorder.inputsOf(RECORD_TYPE)[0], distribution: recorder.inputsOf(DISTRIBUTION_TYPE)[0] };
+  return {
+    record: recorder.inputsOf(RECORD_TYPE)[0],
+    distribution: recorder.inputsOf(DISTRIBUTION_TYPE)[0],
+    functions: recorder.inputsOf(FUNCTION_TYPE),
+  };
 }
 
 function originOf(created: Created): Origin {
@@ -153,6 +161,97 @@ describe("CloudFront 배포", () => {
       const created = await createDistribution("price-class");
 
       assert.equal(created.distribution.priceClass, "PriceClass_200");
+    });
+  });
+
+  describe("리디렉션 도메인이 없으면", () => {
+    it("CloudFront 함수를 생성하지 않는다.", async () => {
+      const created = await createDistribution("no-redirect");
+
+      assert.equal(created.functions.length, 0);
+    });
+
+    it("캐시 동작에 함수를 연결하지 않는다.", async () => {
+      const created = await createDistribution("no-redirect-association");
+
+      assert.deepEqual(defaultBehaviorOf(created).functionAssociations ?? [], []);
+    });
+  });
+
+  describe("리디렉션 도메인이 있으면", () => {
+    const redirectArgs: DistributionArgs = {
+      ...ARGS,
+      aliases: ["thanksletter.com", "www.thanksletter.com"],
+      redirects: { "www.thanksletter.com": "thanksletter.com" },
+    };
+
+    it("CloudFront 함수를 하나 생성한다.", async () => {
+      const created = await createDistribution("redirect-function", redirectArgs);
+
+      assert.equal(created.functions.length, 1);
+    });
+
+    it("함수를 게시한다.", async () => {
+      const created = await createDistribution("redirect-publish", redirectArgs);
+
+      assert.equal(created.functions[0].publish, true);
+    });
+
+    it("기본 동작의 요청 단계에 함수를 연결한다.", async () => {
+      const created = await createDistribution("redirect-default", redirectArgs);
+
+      assert.deepEqual(
+        (defaultBehaviorOf(created).functionAssociations as { eventType: string }[]).map((item) => item.eventType),
+        ["viewer-request"],
+      );
+    });
+
+    it("캐시 경로에도 함수를 연결한다.", async () => {
+      const created = await createDistribution("redirect-cached", redirectArgs);
+
+      assert.ok(cachedBehaviorsOf(created).every((behavior) => behavior.functionAssociations?.length === 1));
+    });
+  });
+});
+
+interface RedirectResponse {
+  statusCode?: number;
+  headers?: { location: { value: string } };
+  uri?: string;
+}
+
+function runRedirect(host: string, uri: string, querystring: Record<string, unknown> = {}): RedirectResponse {
+  const handler = new Function(`${redirectFunctionCode({ "www.thanksletter.com": "thanksletter.com" })}\nreturn handler;`)();
+  return handler({ request: { uri, querystring, headers: { host: { value: host } } } });
+}
+
+describe("리디렉션 함수", () => {
+  describe("리디렉션 도메인으로 요청하면", () => {
+    it("301로 응답한다.", () => {
+      assert.equal(runRedirect("www.thanksletter.com", "/").statusCode, 301);
+    });
+
+    it("경로를 유지해 대상 도메인으로 보낸다.", () => {
+      assert.equal(runRedirect("www.thanksletter.com", "/letter").headers?.location.value, "https://thanksletter.com/letter");
+    });
+
+    it("쿼리 문자열을 유지한다.", () => {
+      const response = runRedirect("www.thanksletter.com", "/login", {
+        next: { value: "home" },
+        tag: { value: "a", multiValue: [{ value: "a" }, { value: "b" }] },
+      });
+
+      assert.equal(response.headers?.location.value, "https://thanksletter.com/login?next=home&tag=a&tag=b");
+    });
+
+    it("대소문자가 달라도 리디렉션한다.", () => {
+      assert.equal(runRedirect("WWW.thanksletter.com", "/").statusCode, 301);
+    });
+  });
+
+  describe("다른 도메인으로 요청하면", () => {
+    it("요청을 그대로 전달한다.", () => {
+      assert.equal(runRedirect("thanksletter.com", "/letter").uri, "/letter");
     });
   });
 });

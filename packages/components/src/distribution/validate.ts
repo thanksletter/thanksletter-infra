@@ -81,7 +81,17 @@ export interface DistributionReferences {
 
 export function distributionAliases(environments: EnvironmentsSpec, distribution: string): string[] {
   return [...environments.values()].flatMap((environment) =>
-    environment.dns?.distribution === distribution ? environment.dns.records : [],
+    environment.dns?.distribution === distribution ? [...environment.dns.records, ...environment.dns.redirects] : [],
+  );
+}
+
+export function distributionRedirects(environments: EnvironmentsSpec, distribution: string): Record<string, string> {
+  return Object.fromEntries(
+    [...environments.values()].flatMap((environment) =>
+      environment.dns?.distribution === distribution
+        ? environment.dns.redirects.map((redirect) => [redirect, environment.dns?.records[0] ?? ""] as const)
+        : [],
+    ),
   );
 }
 

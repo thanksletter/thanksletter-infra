@@ -3,4 +3,5 @@ export interface DnsSpec {
   loadBalancer: string;
   distribution: string | null;
   records: string[];
+  redirects: string[];
 }
