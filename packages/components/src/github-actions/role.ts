@@ -24,6 +24,10 @@ export function branchSubject(repository: string, branch: string): string {
   return `repo:${repository}:ref:refs/heads/${branch}`;
 }
 
+export function environmentSubject(repository: string, environment: string): string {
+  return `repo:${repository}:environment:${environment}`;
+}
+
 export function managedPolicyArn(policyName: string): string {
   return `arn:aws:iam::aws:policy/${policyName}`;
 }
@@ -32,6 +36,7 @@ export function assumeRolePolicyDocument(
   providerArn: string,
   repository: string,
   branches: readonly string[],
+  environments: readonly string[],
 ): string {
   const document: AssumeRolePolicyDocument = {
     Version: POLICY_VERSION,
@@ -43,7 +48,10 @@ export function assumeRolePolicyDocument(
         Condition: {
           StringEquals: {
             [AUDIENCE_KEY]: GITHUB_OIDC_AUDIENCE,
-            [SUBJECT_KEY]: branches.map((branch) => branchSubject(repository, branch)),
+            [SUBJECT_KEY]: [
+              ...branches.map((branch) => branchSubject(repository, branch)),
+              ...environments.map((environment) => environmentSubject(repository, environment)),
+            ],
           },
         },
       },
@@ -75,7 +83,9 @@ export class GithubActionsRole extends pulumi.ComponentResource {
         name: args.roleName,
         assumeRolePolicy: pulumi
           .output(args.providerArn)
-          .apply((providerArn) => assumeRolePolicyDocument(providerArn, args.repository, args.branches)),
+          .apply((providerArn) =>
+            assumeRolePolicyDocument(providerArn, args.repository, args.branches, args.environments),
+          ),
         maxSessionDuration: args.maxSessionHours * SECONDS_PER_HOUR,
         tags: { Name: name },
       },
