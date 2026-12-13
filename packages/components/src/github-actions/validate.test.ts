@@ -121,6 +121,16 @@ describe("GitHub Actions 역할 설정", () => {
     });
   });
 
+  describe("ECS 배포 권한에 저장소만 지정하면", () => {
+    it("서비스는 빈 값으로 읽는다.", () => {
+      const roles = parseGithubActionsRolesSpec({
+        "server-dev": { ...WEB_DEPLOY, ecsDeploy: { repositories: ["api"] } },
+      });
+
+      assert.deepEqual(roles["server-dev"].ecsDeploy, { repositories: ["api"], services: {} });
+    });
+  });
+
   describe("ECS 배포 권한만 지정하면", () => {
     it("저장소와 서비스 환경을 읽는다.", () => {
       const roles = parseGithubActionsRolesSpec({ "web-dev": WEB_DEPLOY });
