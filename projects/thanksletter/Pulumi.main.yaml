@@ -74,6 +74,18 @@ config:
         - AdministratorAccess
       maxSessionHours: 1
       protect: true
+    web-dev:
+      repository: thanksletter/thanksletter-web
+      branches:
+        - dev
+      ecsDeploy:
+        repositories:
+          - web
+        services:
+          web:
+            - dev
+      maxSessionHours: 1
+      protect: true
   thanksletter:services:
     web:
       repository: web
@@ -85,7 +97,7 @@ config:
       logRetentionDays: 7
       environments:
         dev:
-          desiredCount: 0
+          desiredCount: 1
           hosts:
             - dev.thanksletter.com
           listenerPriority: 100

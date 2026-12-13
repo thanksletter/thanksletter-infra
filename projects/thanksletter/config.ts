@@ -19,6 +19,7 @@ import {
   parseRepositoriesSpec,
   parseServicesSpec,
   validateContainerPortsSpec,
+  validateGithubActionsRolesSpec,
   validateEnvironmentsSpec,
   validateLoadBalancersSpec,
   validateServicesSpec,
@@ -47,13 +48,15 @@ export function loadThanksletterConfig(): ThanksletterConfig {
   const repositories = parseRepositoriesSpec(config.requireObject("repositories"));
   const services = parseServicesSpec(config.requireObject("services"));
   validateServicesSpec(services, { network, certificate, loadBalancers, repositories, environments });
+  const githubActionsRoles = parseGithubActionsRolesSpec(config.requireObject("githubActionsRoles"));
+  validateGithubActionsRolesSpec(githubActionsRoles, { repositories, services });
   return {
     network,
     certificate,
     loadBalancers,
     repositories,
     buckets: parseBucketsSpec(config.requireObject("buckets")),
-    githubActionsRoles: parseGithubActionsRolesSpec(config.requireObject("githubActionsRoles")),
+    githubActionsRoles,
     environments,
     services,
     containerPorts: config.requireSecretObject<unknown>("containerPorts").apply((value) => {
