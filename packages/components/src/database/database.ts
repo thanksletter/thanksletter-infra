@@ -7,6 +7,11 @@ const ENGINE = "mysql";
 const STORAGE_TYPE = "gp3";
 const TCP_PROTOCOL = "tcp";
 const FINAL_SNAPSHOT_SUFFIX = "-final";
+const LOG_GROUP_PREFIX = "/aws/rds/instance/";
+
+export function databaseLogGroupName(identifier: string, logExport: string): string {
+  return `${LOG_GROUP_PREFIX}${identifier}/${logExport}`;
+}
 
 export function parameterGroupName(identifier: string, family: string): string {
   return `${identifier}-${family.replace(".", "-")}`;
@@ -55,6 +60,19 @@ export class Database extends pulumi.ComponentResource {
       child,
     );
 
+    const logGroups = args.logExports.map(
+      (logExport) =>
+        new aws.cloudwatch.LogGroup(
+          `${name}-logs-${logExport}`,
+          {
+            name: databaseLogGroupName(args.identifier, logExport),
+            retentionInDays: args.logRetentionDays,
+            tags: { Name: args.identifier },
+          },
+          { parent: this, protect: args.protect },
+        ),
+    );
+
     const securityGroup = new aws.ec2.SecurityGroup(
       `${name}-sg`,
       {
@@ -98,6 +116,7 @@ export class Database extends pulumi.ComponentResource {
         publiclyAccessible: false,
         multiAz: false,
         backupRetentionPeriod: args.backupRetentionDays,
+        enabledCloudwatchLogsExports: args.logExports,
         backupWindow: args.backupWindow,
         maintenanceWindow: args.maintenanceWindow,
         autoMinorVersionUpgrade: true,
@@ -107,7 +126,7 @@ export class Database extends pulumi.ComponentResource {
         finalSnapshotIdentifier: `${args.identifier}${FINAL_SNAPSHOT_SUFFIX}`,
         tags: { Name: args.identifier },
       },
-      { parent: this, protect: args.protect },
+      { parent: this, protect: args.protect, dependsOn: logGroups },
     );
 
     this.endpoint = instance.address;

@@ -6,6 +6,7 @@ import { Database, type DatabaseArgs } from "./database";
 const INSTANCE_TYPE = "aws:rds/instance:Instance";
 const SUBNET_GROUP_TYPE = "aws:rds/subnetGroup:SubnetGroup";
 const PARAMETER_GROUP_TYPE = "aws:rds/parameterGroup:ParameterGroup";
+const LOG_GROUP_TYPE = "aws:cloudwatch/logGroup:LogGroup";
 const INGRESS_RULE_TYPE = "aws:vpc/securityGroupIngressRule:SecurityGroupIngressRule";
 
 const ARGS: DatabaseArgs = {
@@ -16,6 +17,8 @@ const ARGS: DatabaseArgs = {
   maxAllocatedStorage: 100,
   backupRetentionDays: 7,
   parameters: { character_set_server: "utf8mb4", time_zone: "Asia/Seoul" },
+  logExports: ["error", "slowquery"],
+  logRetentionDays: 7,
   vpcId: "vpc-123",
   subnetIds: ["subnet-db-a", "subnet-db-c"],
   clientSecurityGroupIds: ["sg-api-dev", "sg-api-prod"],
@@ -30,6 +33,7 @@ interface Created {
   instance: MockInputs;
   subnetGroup: MockInputs;
   parameterGroup: MockInputs;
+  logGroups: MockInputs[];
   ingressRules: MockInputs[];
 }
 
@@ -41,6 +45,7 @@ async function createDatabase(name: string, args: DatabaseArgs = ARGS): Promise<
     instance: recorder.inputsOf(INSTANCE_TYPE)[0],
     subnetGroup: recorder.inputsOf(SUBNET_GROUP_TYPE)[0],
     parameterGroup: recorder.inputsOf(PARAMETER_GROUP_TYPE)[0],
+    logGroups: recorder.inputsOf(LOG_GROUP_TYPE),
     ingressRules: recorder.inputsOf(INGRESS_RULE_TYPE),
   };
 }
@@ -119,6 +124,12 @@ describe("데이터베이스", () => {
       assert.equal(instance.maintenanceWindow, "wed:22:00-wed:23:00");
     });
 
+    it("지정한 로그를 CloudWatch로 내보낸다.", async () => {
+      const { instance } = await createDatabase("db-log-exports");
+
+      assert.deepEqual(instance.enabledCloudwatchLogsExports, ["error", "slowquery"]);
+    });
+
     it("삭제할 때 마지막 스냅샷을 남긴다.", async () => {
       const { instance } = await createDatabase("db-final-snapshot");
 
@@ -137,6 +148,23 @@ describe("데이터베이스", () => {
       const { instance } = await createDatabase("db-deletion", { ...ARGS, protect: true });
 
       assert.equal(instance.deletionProtection, true);
+    });
+  });
+
+  describe("CloudWatch 로그 그룹", () => {
+    it("내보낼 로그마다 로그 그룹을 생성한다.", async () => {
+      const { logGroups } = await createDatabase("db-log-groups");
+
+      assert.deepEqual(logGroups.map((group) => group.name), [
+        "/aws/rds/instance/thanksletter-main/error",
+        "/aws/rds/instance/thanksletter-main/slowquery",
+      ]);
+    });
+
+    it("지정한 기간만 보관한다.", async () => {
+      const { logGroups } = await createDatabase("db-log-retention");
+
+      assert.equal(logGroups[0].retentionInDays, 7);
     });
   });
 
