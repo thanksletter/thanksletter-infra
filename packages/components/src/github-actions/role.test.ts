@@ -5,6 +5,7 @@ import {
   type AssumeRolePolicyDocument,
   GithubActionsRole,
   type GithubActionsRoleArgs,
+  iamManagementPolicyDocument,
   type PolicyDocument,
 } from "./role";
 
@@ -22,6 +23,7 @@ const ARGS: GithubActionsRoleArgs = {
   branches: ["main"],
   environments: [],
   managedPolicies: ["AdministratorAccess"],
+  iamNamePrefix: null,
   ecsDeployTargets: null,
   maxSessionHours: 1,
   protect: false,
@@ -320,5 +322,51 @@ describe("GitHub Actions 역할", () => {
 
       assert.deepEqual(protects, [false, false]);
     });
+  });
+
+  describe("IAM 이름 접두어를 지정하지 않으면", () => {
+    it("IAM 관리 정책을 생성하지 않는다.", () => {
+      const deploy = new GithubActionsRole("iam-none", ARGS);
+
+      assert.equal(deploy.iamManagementPolicy, null);
+    });
+  });
+
+  describe("IAM 이름 접두어를 지정하면", () => {
+    it("IAM 관리 정책을 생성한다.", () => {
+      const deploy = new GithubActionsRole("iam-prefix", { ...ARGS, iamNamePrefix: "thanksletter-" });
+
+      assert.notEqual(deploy.iamManagementPolicy, null);
+    });
+  });
+});
+
+describe("IAM 관리 정책", () => {
+  const policy = JSON.parse(iamManagementPolicyDocument("thanksletter-")) as {
+    Statement: { Action: string[]; Resource: string | string[] }[];
+  };
+
+  it("접두어로 시작하는 역할만 관리할 수 있다.", () => {
+    assert.ok((policy.Statement[0].Resource as string[]).includes("arn:aws:iam::*:role/thanksletter-*"));
+  });
+
+  it("접두어로 시작하는 정책만 관리할 수 있다.", () => {
+    assert.ok((policy.Statement[0].Resource as string[]).includes("arn:aws:iam::*:policy/thanksletter-*"));
+  });
+
+  it("GitHub OIDC 공급자를 관리할 수 있다.", () => {
+    assert.ok(
+      (policy.Statement[0].Resource as string[]).includes(
+        "arn:aws:iam::*:oidc-provider/token.actions.githubusercontent.com",
+      ),
+    );
+  });
+
+  it("사용자는 관리할 수 없다.", () => {
+    assert.ok(!(policy.Statement[0].Resource as string[]).some((resource) => resource.includes(":user/")));
+  });
+
+  it("나머지 IAM 리소스는 조회와 서비스 연결 역할 생성만 허용한다.", () => {
+    assert.deepEqual(policy.Statement[1].Action, ["iam:Get*", "iam:List*", "iam:CreateServiceLinkedRole"]);
   });
 });

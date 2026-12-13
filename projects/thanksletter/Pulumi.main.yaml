@@ -152,6 +152,8 @@ config:
         - prod
       managedPolicies:
         - AdministratorAccess
+        - PowerUserAccess
+      iamNamePrefix: thanksletter-
       maxSessionHours: 1
       protect: true
     web-dev:
