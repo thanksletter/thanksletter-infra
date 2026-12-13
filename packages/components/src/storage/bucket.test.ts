@@ -135,7 +135,7 @@ function policyOf(created: Created): BucketPolicyDocument {
 
 function statement(policy: BucketPolicyDocument, sid: string): BucketPolicyStatement {
   const found = policy.Statement.find((item) => item.Sid === sid);
-  assert.ok(found, `${sid} 정책 문장이 있어야 합니다.`);
+  assert.ok(found, `${sid} 규칙이 있어야 합니다.`);
   return found;
 }
 
@@ -162,7 +162,7 @@ describe("S3 버킷 컴포넌트", () => {
       assert.equal(only(created, BUCKET_TYPE).bucket, ARGS.bucketName);
     });
 
-    it("객체가 남아 있으면 버킷 삭제를 막는다.", async () => {
+    it("버킷에 파일이 남아 있으면 버킷을 삭제하지 않는다.", async () => {
       const created = await createBucket("bucket-force-destroy", ARGS);
 
       assert.equal(only(created, BUCKET_TYPE).forceDestroy, false);
@@ -183,7 +183,7 @@ describe("S3 버킷 컴포넌트", () => {
       });
     });
 
-    it("모든 하위 설정을 생성한 버킷에 연결한다.", async () => {
+    it("암호화, 버전 관리 등 모든 설정을 생성한 버킷에 적용한다.", async () => {
       const created = await createBucket("bucket-children", ARGS);
 
       for (const type of CHILD_TYPES) {
@@ -194,7 +194,7 @@ describe("S3 버킷 컴포넌트", () => {
 
   describe("버킷 이름", () => {
     for (const bucketName of BUCKET_NAMES) {
-      it(`${bucketName} 버킷은 하위 설정과 정책 모두 지정한 버킷을 대상으로 한다.`, async () => {
+      it(`${bucketName} 버킷을 생성하면 모든 설정과 정책을 해당 버킷에 적용한다.`, async () => {
         const created = await createBucket(`bucket-${bucketName}`, { ...ARGS, bucketName });
         const arn = bucketArn(bucketName);
 
@@ -219,7 +219,7 @@ describe("S3 버킷 컴포넌트", () => {
       });
     }
 
-    it("객체 소유권을 버킷 소유자로 고정해 ACL을 비활성화한다.", async () => {
+    it("모든 파일의 소유자를 버킷 소유자로 고정해 ACL을 사용하지 않는다.", async () => {
       const created = await createBucket("bucket-ownership", ARGS);
 
       assert.deepEqual(only(created, OWNERSHIP_TYPE).rule, { objectOwnership: "BucketOwnerEnforced" });
@@ -234,7 +234,7 @@ describe("S3 버킷 컴포넌트", () => {
       assert.deepEqual(rule.applyServerSideEncryptionByDefault, { sseAlgorithm: "AES256" });
     });
 
-    it("버킷 키를 활성화한다.", async () => {
+    it("암호화 요청 비용을 줄이는 버킷 키를 활성화한다.", async () => {
       const created = await createBucket("bucket-encryption-key", ARGS);
       const [rule] = only(created, ENCRYPTION_TYPE).rules as Inputs[];
 
@@ -268,7 +268,7 @@ describe("S3 버킷 컴포넌트", () => {
       return rules[0];
     }
 
-    it("버킷의 모든 객체에 규칙을 활성화 상태로 적용한다.", async () => {
+    it("수명 주기 규칙을 버킷의 모든 파일에 적용한다.", async () => {
       const rule = await lifecycleRule("bucket-lifecycle-scope");
 
       assert.equal(rule.id, "noncurrent-versions");
@@ -282,13 +282,13 @@ describe("S3 버킷 컴포넌트", () => {
       assert.equal((rule.noncurrentVersionExpiration as Inputs).noncurrentDays, 45);
     });
 
-    it("최근 이전 버전은 지정한 개수만큼 유지한다.", async () => {
+    it("기간이 지나도 최근 이전 버전은 지정한 개수만큼 남긴다.", async () => {
       const rule = await lifecycleRule("bucket-lifecycle-keep");
 
       assert.equal((rule.noncurrentVersionExpiration as Inputs).newerNoncurrentVersions, 3);
     });
 
-    it("중단된 업로드는 7일 뒤 삭제한다.", async () => {
+    it("완료되지 않은 업로드는 7일 뒤 삭제한다.", async () => {
       const rule = await lifecycleRule("bucket-lifecycle-upload");
 
       assert.deepEqual(rule.abortIncompleteMultipartUpload, { daysAfterInitiation: 7 });
@@ -304,13 +304,13 @@ describe("S3 버킷 컴포넌트", () => {
   });
 
   describe("버킷 정책", () => {
-    it("정책 버전을 2012-10-17로 지정한다.", async () => {
+    it("정책 문법 버전으로 2012-10-17을 사용한다.", async () => {
       const policy = policyOf(await createBucket("bucket-policy-version", ARGS));
 
       assert.equal(policy.Version, "2012-10-17");
     });
 
-    it("HTTPS가 아닌 요청을 거부하는 문장만 연결한다.", async () => {
+    it("정책에는 HTTP 요청 거부 규칙만 있다.", async () => {
       const policy = policyOf(await createBucket("bucket-policy-statements", ARGS));
 
       assert.deepEqual(
@@ -320,7 +320,7 @@ describe("S3 버킷 컴포넌트", () => {
     });
 
     for (const sid of STATEMENT_IDS) {
-      it(`${sid} 문장은 모든 주체의 모든 S3 동작을 거부한다.`, async () => {
+      it(`${sid} 규칙은 모든 사용자의 모든 S3 요청을 거부 대상으로 한다.`, async () => {
         const policy = policyOf(await createBucket(`bucket-policy-deny-${sid.toLowerCase()}`, ARGS));
         const found = statement(policy, sid);
 
@@ -329,7 +329,7 @@ describe("S3 버킷 컴포넌트", () => {
         assert.equal(found.Action, "s3:*");
       });
 
-      it(`${sid} 문장은 버킷과 버킷 안의 모든 객체에 적용한다.`, async () => {
+      it(`${sid} 규칙은 버킷과 버킷에 저장된 모든 파일에 적용한다.`, async () => {
         const policy = policyOf(await createBucket(`bucket-policy-resource-${sid.toLowerCase()}`, ARGS));
 
         const arn = bucketArn(ARGS.bucketName);
@@ -338,7 +338,7 @@ describe("S3 버킷 컴포넌트", () => {
       });
     }
 
-    it("DenyInsecureTransport 문장은 HTTPS가 아닌 요청을 조건으로 사용한다.", async () => {
+    it("HTTP 요청을 거부한다.", async () => {
       const policy = policyOf(await createBucket("bucket-policy-transport", ARGS));
 
       assert.deepEqual(statement(policy, "DenyInsecureTransport").Condition, {

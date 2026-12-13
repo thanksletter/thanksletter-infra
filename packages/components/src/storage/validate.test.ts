@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { parseBucketsSpec } from "./validate";
 
 describe("S3 버킷 설정 검증", () => {
-  it("이름마다 설정을 읽는다.", () => {
+  it("버킷 이름별로 지정한 설정을 읽는다.", () => {
     assert.deepEqual(
       parseBucketsSpec({
         "pulumi-state": {
@@ -24,7 +24,7 @@ describe("S3 버킷 설정 검증", () => {
     );
   });
 
-  it("값을 지정하지 않으면 버전 관리 활성화, 이전 버전 30일 보관과 최근 10개 유지, 삭제 보호와 삭제 시 보존 비활성화로 처리한다.", () => {
+  it("값을 지정하지 않으면 기본값을 사용한다.", () => {
     assert.deepEqual(parseBucketsSpec({ uploads: {} }), {
       uploads: {
         versioning: true,
@@ -60,7 +60,7 @@ describe("S3 버킷 설정 검증", () => {
     }
   });
 
-  it("이전 버전 설정이 키: 값 형태가 아니거나 허용되지 않은 키가 있으면 오류가 발생한다.", () => {
+  it("이전 버전 설정 형식이 올바르지 않으면 오류가 발생한다.", () => {
     assert.throws(
       () => parseBucketsSpec({ uploads: { noncurrentVersions: 30 } }),
       /buckets\.uploads\.noncurrentVersions: 키: 값 형태/,
