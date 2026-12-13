@@ -4,6 +4,8 @@ import {
   Bucket,
   Certificate,
   envName,
+  GithubActionsRole,
+  GithubOidcProvider,
   LoadBalancer,
   Network,
   Repository,
@@ -42,6 +44,20 @@ const buckets = new Map(
   ]),
 );
 
+const githubOidcProvider = new GithubOidcProvider(resourceName("github-oidc"), {
+  protect: Object.values(config.githubActionsRoles).some((spec) => spec.protect),
+});
+const githubActionsRoles = new Map(
+  Object.entries(config.githubActionsRoles).map(([key, spec]) => [
+    key,
+    new GithubActionsRole(resourceName(`github-${key}`), {
+      ...spec,
+      roleName: resourceName(`github-${key}`),
+      providerArn: githubOidcProvider.arn,
+    }),
+  ]),
+);
+
 function requireLoadBalancer(key: string): LoadBalancer {
   const loadBalancer = loadBalancers.get(key);
   if (loadBalancer === undefined) {
@@ -75,5 +91,8 @@ export const repositoryUrls = pulumi.secret(
 );
 export const bucketNames = Object.fromEntries(
   [...buckets].map(([key, bucket]) => [key, bucket.bucketName]),
+);
+export const githubActionsRoleArns = pulumi.secret(
+  Object.fromEntries([...githubActionsRoles].map(([key, role]) => [key, role.arn])),
 );
 export const domains = Object.fromEntries(environmentRecords);
