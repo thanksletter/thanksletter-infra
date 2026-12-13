@@ -74,6 +74,19 @@ config:
         - tagStatus: untagged
           expireDays: 7
       protect: true
+    api:
+      imageTagMutability: IMMUTABLE
+      scanOnPush: true
+      lifecycleRules:
+        - tagPrefixes:
+            - prod-
+          keep: 30
+        - tagPrefixes:
+            - dev-
+          keep: 20
+        - tagStatus: untagged
+          expireDays: 7
+      protect: true
   thanksletter:buckets:
     pulumi-state:
       versioning: true
@@ -101,6 +114,15 @@ config:
         services:
           web:
             - dev
+      maxSessionHours: 1
+      protect: true
+    server-dev:
+      repository: thanksletter@358311221/thanksletter-server@1462865995
+      branches:
+        - dev
+      ecsDeploy:
+        repositories:
+          - api
       maxSessionHours: 1
       protect: true
   thanksletter:services:

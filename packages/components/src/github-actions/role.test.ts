@@ -253,6 +253,27 @@ describe("GitHub Actions 역할", () => {
     });
   });
 
+  describe("ECS 배포 권한에 저장소만 지정하면", () => {
+    const PUSH_ARGS: GithubActionsRoleArgs = {
+      ...ARGS,
+      repository: "thanksletter@100/thanksletter-server@400",
+      branches: ["dev"],
+      managedPolicies: [],
+      ecsDeployTargets: { repositoryArns: [REPOSITORY_ARN], serviceArns: [], executionRoleArns: [] },
+    };
+
+    it("ECR 로그인과 이미지 푸시만 허용한다.", async () => {
+      const deploy = new GithubActionsRole("ecs-push-only", PUSH_ARGS);
+
+      const policy: PolicyDocument = JSON.parse(await valueOf(deploy.ecsDeployPolicy!.policy));
+
+      assert.deepEqual(
+        policy.Statement.map((statement) => statement.Action[0]),
+        ["ecr:GetAuthorizationToken", "ecr:BatchCheckLayerAvailability"],
+      );
+    });
+  });
+
   describe("삭제 보호를 활성화하면", () => {
     it("역할과 정책 연결 모두에 삭제 보호를 적용한다.", async () => {
       const protects: (boolean | undefined)[] = [];
