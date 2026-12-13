@@ -17,7 +17,7 @@ describe("환경 설정 검증", () => {
   it("환경마다 설정을 읽는다.", () => {
     const specs = parseEnvironmentsSpec({ dev: { dns: DNS }, prod: {} });
 
-    assert.deepEqual(specs.get("dev"), { dns: { ...DNS, distribution: null } });
+    assert.deepEqual(specs.get("dev"), { dns: { ...DNS, distribution: null, redirects: [] } });
     assert.deepEqual(specs.get("prod"), { dns: null });
   });
 
@@ -73,6 +73,18 @@ describe("환경과 로드 밸런서 검증", () => {
     });
 
     assert.throws(() => validateEnvironmentsSpec(specs, LOAD_BALANCERS), /dev 환경에서 이미 사용합니다/);
+  });
+
+  it("다른 환경의 레코드를 리디렉션 도메인으로 사용하면 오류가 발생한다.", () => {
+    const specs = parseEnvironmentsSpec({
+      dev: { dns: DNS },
+      prod: { dns: { ...DNS, distribution: "web", records: ["thanksletter.com"], redirects: ["dev.thanksletter.com"] } },
+    });
+
+    assert.throws(
+      () => validateEnvironmentsSpec(specs, LOAD_BALANCERS),
+      /environments\.prod\.dns\.redirects: dev\.thanksletter\.com 레코드는 dev 환경에서 이미 사용합니다/,
+    );
   });
 
   it("환경마다 다른 레코드를 사용하면 검증을 통과한다.", () => {

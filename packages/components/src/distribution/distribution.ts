@@ -18,11 +18,45 @@ const NO_GEO_RESTRICTION = "none";
 const CACHING_OPTIMIZED_POLICY_ID = "658327ea-f89d-4fab-a63d-7e88639e58f6";
 const CACHING_DISABLED_POLICY_ID = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad";
 const ALL_VIEWER_ORIGIN_REQUEST_POLICY_ID = "216adef6-5c7f-47e4-b989-5492eafa07d3";
+const FUNCTION_RUNTIME = "cloudfront-js-2.0";
+const VIEWER_REQUEST_EVENT = "viewer-request";
 export const ORIGIN_VERIFY_HEADER = "X-Origin-Verify";
+
+export function redirectFunctionCode(redirects: Record<string, string>): string {
+  return `var REDIRECTS = ${JSON.stringify(redirects)};
+
+function queryString(querystring) {
+  var parts = [];
+  for (var key in querystring) {
+    var entry = querystring[key];
+    var values = entry.multiValue ? entry.multiValue : [entry];
+    for (var index = 0; index < values.length; index++) {
+      parts.push(key + "=" + values[index].value);
+    }
+  }
+  return parts.length > 0 ? "?" + parts.join("&") : "";
+}
+
+function handler(event) {
+  var request = event.request;
+  var host = request.headers.host ? request.headers.host.value.toLowerCase() : "";
+  var target = REDIRECTS[host];
+  if (!target) {
+    return request;
+  }
+  return {
+    statusCode: 301,
+    statusDescription: "Moved Permanently",
+    headers: { location: { value: "https://" + target + request.uri + queryString(request.querystring) } },
+  };
+}
+`;
+}
 
 export interface DistributionArgs extends Omit<DistributionSpec, "loadBalancer"> {
   zoneName: string;
   aliases: string[];
+  redirects: Record<string, string>;
   certificateArn: pulumi.Input<string>;
   loadBalancerDnsName: pulumi.Input<string>;
   loadBalancerZoneId: pulumi.Input<string>;
@@ -53,6 +87,21 @@ export class Distribution extends pulumi.ComponentResource {
       child,
     );
 
+    const redirectFunction =
+      Object.keys(args.redirects).length === 0
+        ? null
+        : new aws.cloudfront.Function(
+            `${name}-redirect`,
+            {
+              runtime: FUNCTION_RUNTIME,
+              code: redirectFunctionCode(args.redirects),
+              publish: true,
+            },
+            child,
+          );
+    const functionAssociations =
+      redirectFunction === null ? [] : [{ eventType: VIEWER_REQUEST_EVENT, functionArn: redirectFunction.arn }];
+
     const distribution = new aws.cloudfront.Distribution(
       name,
       {
@@ -82,6 +131,7 @@ export class Distribution extends pulumi.ComponentResource {
           cachePolicyId: CACHING_DISABLED_POLICY_ID,
           originRequestPolicyId: ALL_VIEWER_ORIGIN_REQUEST_POLICY_ID,
           compress: true,
+          functionAssociations,
         },
         orderedCacheBehaviors: args.cachedPaths.map((pathPattern) => ({
           pathPattern,
@@ -92,6 +142,7 @@ export class Distribution extends pulumi.ComponentResource {
           cachePolicyId: CACHING_OPTIMIZED_POLICY_ID,
           originRequestPolicyId: ALL_VIEWER_ORIGIN_REQUEST_POLICY_ID,
           compress: true,
+          functionAssociations,
         })),
         viewerCertificate: {
           acmCertificateArn: args.certificateArn,

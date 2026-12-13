@@ -48,10 +48,14 @@ export function validateEnvironmentsSpec(
     if (!(spec.dns.loadBalancer in loadBalancers)) {
       errors.add(`${at}.loadBalancer: ${spec.dns.loadBalancer} 로드 밸런서가 없습니다.`);
     }
-    for (const record of spec.dns.records) {
+    const entries = [
+      ...spec.dns.records.map((record) => ["records", record] as const),
+      ...spec.dns.redirects.map((record) => ["redirects", record] as const),
+    ];
+    for (const [key, record] of entries) {
       const owner = recordOwners.get(record);
       if (owner !== undefined) {
-        errors.add(`${at}.records: ${record} 레코드는 ${owner} 환경에서 이미 사용합니다.`);
+        errors.add(`${at}.${key}: ${record} 레코드는 ${owner} 환경에서 이미 사용합니다.`);
         continue;
       }
       recordOwners.set(record, env);
