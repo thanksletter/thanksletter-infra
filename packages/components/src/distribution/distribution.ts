@@ -27,6 +27,7 @@ export interface DistributionArgs extends Omit<DistributionSpec, "loadBalancer">
   loadBalancerDnsName: pulumi.Input<string>;
   loadBalancerZoneId: pulumi.Input<string>;
   originVerifyToken: pulumi.Input<string>;
+  webAclArn: pulumi.Input<string> | null;
 }
 
 export class Distribution extends pulumi.ComponentResource {
@@ -98,6 +99,7 @@ export class Distribution extends pulumi.ComponentResource {
           minimumProtocolVersion: MINIMUM_PROTOCOL_VERSION,
         },
         restrictions: { geoRestriction: { restrictionType: NO_GEO_RESTRICTION } },
+        webAclId: args.webAclArn ?? undefined,
         tags: { Name: name },
       },
       { parent: this, protect: args.protect },

@@ -11,3 +11,4 @@ export * from "./dns";
 export * from "./environment";
 export * from "./database";
 export * from "./distribution";
+export * from "./waf";

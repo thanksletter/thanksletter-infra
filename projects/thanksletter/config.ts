@@ -35,6 +35,9 @@ import {
   validateEnvironmentsSpec,
   validateLoadBalancersSpec,
   validateServicesSpec,
+  type WebAclsSpec,
+  parseWebAclsSpec,
+  validateWebAclsSpec,
 } from "@thanksletter/components";
 
 export interface ThanksletterConfig {
@@ -51,6 +54,7 @@ export interface ThanksletterConfig {
   databaseSecrets: pulumi.Output<DatabaseSecretsSpec>;
   distributions: DistributionsSpec;
   distributionSecrets: pulumi.Output<DistributionSecretsSpec>;
+  webAcls: WebAclsSpec;
 }
 
 export function loadThanksletterConfig(): ThanksletterConfig {
@@ -63,6 +67,8 @@ export function loadThanksletterConfig(): ThanksletterConfig {
   const certificate = parseCertificateSpec(config.requireObject("certificate"));
   const distributions = parseDistributionsSpec(config.requireObject("distributions"));
   validateDistributionsSpec(distributions, { certificate, loadBalancers, environments });
+  const webAcls = parseWebAclsSpec(config.requireObject("webAcls"));
+  validateWebAclsSpec(webAcls, distributions);
   const repositories = parseRepositoriesSpec(config.requireObject("repositories"));
   const services = parseServicesSpec(config.requireObject("services"));
   validateServicesSpec(services, { network, certificate, loadBalancers, repositories, environments });
@@ -96,5 +102,6 @@ export function loadThanksletterConfig(): ThanksletterConfig {
       validateDistributionSecretsSpec(distributionSecrets, distributions);
       return distributionSecrets;
     }),
+    webAcls,
   };
 }
