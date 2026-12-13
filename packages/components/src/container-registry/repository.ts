@@ -1,36 +1,49 @@
 import * as aws from "@pulumi/aws";
 import * as pulumi from "@pulumi/pulumi";
-import type { ImageRetention, LifecycleRuleSpec, RepositorySpec } from "./spec";
+import {
+  type CountCondition,
+  type LifecycleRuleSpec,
+  type RepositorySpec,
+  TAG_STATUS,
+  type TagStatus,
+} from "./spec";
 
 const ENCRYPTION_TYPE = "AES256";
 const FIRST_RULE_PRIORITY = 1;
-const TAGGED = "tagged";
-const IMAGE_COUNT_MORE_THAN = "imageCountMoreThan";
-const SINCE_IMAGE_PUSHED = "sinceImagePushed";
-const DAYS_UNIT = "days";
 const EXPIRE_ACTION = "expire";
 
-function countCondition(retention: ImageRetention) {
-  switch (retention.kind) {
-    case "count":
-      return { countType: IMAGE_COUNT_MORE_THAN, countNumber: retention.images };
-    case "age":
-      return { countType: SINCE_IMAGE_PUSHED, countUnit: DAYS_UNIT, countNumber: retention.days };
+type LifecyclePolicySelection = CountCondition &
+  (
+    | { tagStatus: typeof TAG_STATUS.tagged; tagPrefixList: string[] }
+    | { tagStatus: Exclude<TagStatus, typeof TAG_STATUS.tagged> }
+  );
+
+interface LifecyclePolicyRule {
+  rulePriority: number;
+  selection: LifecyclePolicySelection;
+  action: { type: typeof EXPIRE_ACTION };
+}
+
+interface LifecyclePolicyDocument {
+  rules: LifecyclePolicyRule[];
+}
+
+function lifecycleSelection(rule: LifecycleRuleSpec): LifecyclePolicySelection {
+  if (rule.tagStatus === TAG_STATUS.tagged) {
+    return { tagStatus: rule.tagStatus, tagPrefixList: rule.tagPrefixes, ...rule.count };
   }
+  return { tagStatus: rule.tagStatus, ...rule.count };
 }
 
 export function lifecyclePolicyDocument(rules: readonly LifecycleRuleSpec[]): string {
-  return JSON.stringify({
+  const document: LifecyclePolicyDocument = {
     rules: rules.map((rule, index) => ({
       rulePriority: FIRST_RULE_PRIORITY + index,
-      selection: {
-        tagStatus: rule.tagStatus,
-        ...(rule.tagStatus === TAGGED ? { tagPrefixList: rule.tagPrefixes } : {}),
-        ...countCondition(rule.retention),
-      },
+      selection: lifecycleSelection(rule),
       action: { type: EXPIRE_ACTION },
     })),
-  });
+  };
+  return JSON.stringify(document);
 }
 
 export interface RepositoryArgs extends RepositorySpec {

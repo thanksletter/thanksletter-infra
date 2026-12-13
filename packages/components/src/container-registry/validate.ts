@@ -1,12 +1,14 @@
 import { ConfigErrors, FieldReader, readNamedEntries } from "../validation";
 import {
+  COUNT_TYPE,
+  COUNT_UNIT,
+  type CountCondition,
   IMAGE_TAG_MUTABILITIES,
-  type ImageRetention,
   type LifecycleRuleSpec,
   type RepositoriesSpec,
   type RepositorySpec,
+  TAG_STATUS,
   TAG_STATUSES,
-  type TagStatus,
 } from "./spec";
 
 const ERROR_TITLE = "컨테이너 저장소 설정이 올바르지 않습니다";
@@ -16,8 +18,8 @@ const MIN_LIFECYCLE_RULES = 1;
 const MIN_TAG_PREFIXES = 1;
 const DEFAULT_SCAN_ON_PUSH = true;
 const DEFAULT_PROTECT = false;
-const TAGGED: TagStatus = "tagged";
-const ANY: TagStatus = "any";
+const TAGGED = TAG_STATUS.tagged;
+const ANY = TAG_STATUS.any;
 const WILDCARD = "*";
 
 const REPOSITORY_KEY = {
@@ -36,18 +38,25 @@ const RULE_KEY = {
 } as const;
 const RULE_KEYS: readonly string[] = Object.values(RULE_KEY);
 
-function parseRetention(reader: FieldReader): ImageRetention {
+function parseCount(reader: FieldReader): CountCondition {
   const hasKeep = reader.has(RULE_KEY.keep);
   const hasExpireDays = reader.has(RULE_KEY.expireDays);
   if (hasKeep === hasExpireDays) {
     reader.errors.add(
-      `${reader.at(RULE_KEY.keep)}: ${RULE_KEY.keep} 와 ${RULE_KEY.expireDays} 중 하나만 적어야 합니다.`,
+      `${reader.at(RULE_KEY.keep)}: ${RULE_KEY.keep} 와 ${RULE_KEY.expireDays} 중 하나만 지정해야 합니다.`,
     );
   }
   if (hasExpireDays) {
-    return { kind: "age", days: reader.integer(RULE_KEY.expireDays, EXPIRE_DAYS) };
+    return {
+      countType: COUNT_TYPE.sinceImagePushed,
+      countUnit: COUNT_UNIT.days,
+      countNumber: reader.integer(RULE_KEY.expireDays, EXPIRE_DAYS),
+    };
   }
-  return { kind: "count", images: reader.integer(RULE_KEY.keep, KEEP_IMAGES) };
+  return {
+    countType: COUNT_TYPE.imageCountMoreThan,
+    countNumber: reader.integer(RULE_KEY.keep, KEEP_IMAGES),
+  };
 }
 
 function parseLifecycleRule(reader: FieldReader): LifecycleRuleSpec {
@@ -59,17 +68,21 @@ function parseLifecycleRule(reader: FieldReader): LifecycleRuleSpec {
       : TAGGED;
 
   if (tagStatus === TAGGED && !hasPrefixes) {
-    reader.errors.add(`${reader.at(RULE_KEY.tagPrefixes)}: ${TAGGED} 규칙에는 태그 접두사를 적어야 합니다.`);
+    reader.errors.add(`${reader.at(RULE_KEY.tagPrefixes)}: ${TAGGED} 규칙에는 태그 접두사를 지정해야 합니다.`);
   }
   if (tagStatus !== TAGGED && hasPrefixes) {
-    reader.errors.add(`${reader.at(RULE_KEY.tagPrefixes)}: 태그 접두사는 ${TAGGED} 규칙에만 적을 수 있습니다.`);
+    reader.errors.add(`${reader.at(RULE_KEY.tagPrefixes)}: 태그 접두사는 ${TAGGED} 규칙에만 지정할 수 있습니다.`);
   }
   for (const prefix of tagPrefixes) {
     if (prefix.includes(WILDCARD)) {
-      reader.errors.add(`${reader.at(RULE_KEY.tagPrefixes)}: ${prefix} 처럼 ${WILDCARD} 는 쓸 수 없습니다.`);
+      reader.errors.add(`${reader.at(RULE_KEY.tagPrefixes)}: ${prefix} 태그 접두사에는 ${WILDCARD}를 사용할 수 없습니다.`);
     }
   }
-  return { tagStatus, tagPrefixes, retention: parseRetention(reader) };
+  const count = parseCount(reader);
+  if (tagStatus === TAGGED) {
+    return { tagStatus, tagPrefixes, count };
+  }
+  return { tagStatus, count };
 }
 
 function parseLifecycleRules(reader: FieldReader): LifecycleRuleSpec[] {
@@ -83,7 +96,7 @@ function parseLifecycleRules(reader: FieldReader): LifecycleRuleSpec[] {
     }
     const rule = parseLifecycleRule(ruleReader);
     if (rule.tagStatus === ANY && i !== items.length - 1) {
-      reader.errors.add(`${at}[${i}]: ${ANY} 규칙은 맨 마지막에만 둘 수 있습니다.`);
+      reader.errors.add(`${at}[${i}]: ${ANY} 규칙은 맨 마지막에만 배치할 수 있습니다.`);
     }
     rules.push(rule);
   }

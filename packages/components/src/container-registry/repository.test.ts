@@ -20,8 +20,8 @@ const ARGS: RepositoryArgs = {
   imageTagMutability: "IMMUTABLE",
   scanOnPush: true,
   lifecycleRules: [
-    { tagStatus: "tagged", tagPrefixes: ["prod-"], retention: { kind: "count", images: 30 } },
-    { tagStatus: "untagged", tagPrefixes: [], retention: { kind: "age", days: 7 } },
+    { tagStatus: "tagged", tagPrefixes: ["prod-"], count: { countType: "imageCountMoreThan", countNumber: 30 } },
+    { tagStatus: "untagged", count: { countType: "sinceImagePushed", countUnit: "days", countNumber: 7 } },
   ],
   protect: false,
 };
@@ -76,7 +76,7 @@ async function createRepository(
 }
 
 describe("컨테이너 저장소 컴포넌트", () => {
-  it("정한 이름으로 저장소를 만들고 주소를 출력한다.", async () => {
+  it("지정한 이름으로 저장소를 생성하고 주소를 출력한다.", async () => {
     const { repositoryUrl, created } = await createRepository("ecr-name", ARGS);
 
     assert.equal(created.repositories.length, 1);
@@ -85,7 +85,7 @@ describe("컨테이너 저장소 컴포넌트", () => {
     assert.equal(repositoryUrl, `${REGISTRY}/thanksletter-web`);
   });
 
-  it("태그 변경 금지, 올릴 때 검사, 암호화를 적용하고 이미지가 있으면 삭제하지 않는다.", async () => {
+  it("태그 변경 금지, 푸시 시 검사, 암호화를 적용하고 이미지가 남아 있으면 삭제를 막는다.", async () => {
     const { created } = await createRepository("ecr-settings", ARGS);
     const repository = created.repositories[0];
 
@@ -95,7 +95,7 @@ describe("컨테이너 저장소 컴포넌트", () => {
     assert.equal(repository.forceDelete, false);
   });
 
-  it("규칙 목록으로 만든 수명 주기 정책을 저장소에 건다.", async () => {
+  it("규칙 목록으로 생성한 수명 주기 정책을 저장소에 연결한다.", async () => {
     const { created } = await createRepository("ecr-lifecycle", ARGS);
 
     assert.equal(created.policies.length, 1);
@@ -103,7 +103,7 @@ describe("컨테이너 저장소 컴포넌트", () => {
     assert.equal(created.policies[0].policy, lifecyclePolicyDocument(ARGS.lifecycleRules));
   });
 
-  it("설정에 따라 태그 변경을 허용하고 검사를 끈다.", async () => {
+  it("설정에 따라 태그 변경을 허용하고 검사를 비활성화한다.", async () => {
     const { created } = await createRepository("ecr-mutable", {
       ...ARGS,
       imageTagMutability: "MUTABLE",
@@ -116,12 +116,12 @@ describe("컨테이너 저장소 컴포넌트", () => {
 });
 
 describe("수명 주기 정책 문서", () => {
-  it("목록 순서대로 우선순위를 붙이고 태그 접두사와 개수, 기간 조건을 옮긴다.", () => {
+  it("목록 순서대로 우선순위를 지정하고 태그 접두사와 개수, 기간 조건을 반영한다.", () => {
     const document = lifecyclePolicyDocument([
-      { tagStatus: "tagged", tagPrefixes: ["prod-"], retention: { kind: "count", images: 30 } },
-      { tagStatus: "tagged", tagPrefixes: ["dev-", "feature-"], retention: { kind: "count", images: 20 } },
-      { tagStatus: "untagged", tagPrefixes: [], retention: { kind: "age", days: 7 } },
-      { tagStatus: "any", tagPrefixes: [], retention: { kind: "count", images: 100 } },
+      { tagStatus: "tagged", tagPrefixes: ["prod-"], count: { countType: "imageCountMoreThan", countNumber: 30 } },
+      { tagStatus: "tagged", tagPrefixes: ["dev-", "feature-"], count: { countType: "imageCountMoreThan", countNumber: 20 } },
+      { tagStatus: "untagged", count: { countType: "sinceImagePushed", countUnit: "days", countNumber: 7 } },
+      { tagStatus: "any", count: { countType: "imageCountMoreThan", countNumber: 100 } },
     ]);
 
     assert.deepEqual(JSON.parse(document), {
