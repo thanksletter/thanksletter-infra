@@ -26,11 +26,6 @@ export interface DatabaseArgs extends Omit<DatabaseSpec, "subnetGroup" | "client
 export class Database extends pulumi.ComponentResource {
   static readonly TYPE = "thanksletter:database:Database";
 
-  readonly subnetGroup: aws.rds.SubnetGroup;
-  readonly parameterGroup: aws.rds.ParameterGroup;
-  readonly securityGroup: aws.ec2.SecurityGroup;
-  readonly ingressRules: aws.vpc.SecurityGroupIngressRule[];
-  readonly instance: aws.rds.Instance;
   readonly endpoint: pulumi.Output<string>;
   readonly masterUserSecretArn: pulumi.Output<string>;
 
@@ -38,7 +33,7 @@ export class Database extends pulumi.ComponentResource {
     super(Database.TYPE, name, {}, opts);
     const child = { parent: this };
 
-    this.subnetGroup = new aws.rds.SubnetGroup(
+    const subnetGroup = new aws.rds.SubnetGroup(
       `${name}-subnets`,
       {
         name: args.identifier,
@@ -49,7 +44,7 @@ export class Database extends pulumi.ComponentResource {
     );
 
     const family = parameterGroupFamily(args.engineVersion);
-    this.parameterGroup = new aws.rds.ParameterGroup(
+    const parameterGroup = new aws.rds.ParameterGroup(
       `${name}-params`,
       {
         name: parameterGroupName(args.identifier, family),
@@ -60,7 +55,7 @@ export class Database extends pulumi.ComponentResource {
       child,
     );
 
-    this.securityGroup = new aws.ec2.SecurityGroup(
+    const securityGroup = new aws.ec2.SecurityGroup(
       `${name}-sg`,
       {
         vpcId: args.vpcId,
@@ -69,22 +64,21 @@ export class Database extends pulumi.ComponentResource {
       },
       child,
     );
-    this.ingressRules = args.clientSecurityGroupIds.map(
-      (clientSecurityGroupId, index) =>
-        new aws.vpc.SecurityGroupIngressRule(
-          `${name}-sg-in-${index}`,
-          {
-            securityGroupId: this.securityGroup.id,
-            referencedSecurityGroupId: clientSecurityGroupId,
-            ipProtocol: TCP_PROTOCOL,
-            fromPort: args.port,
-            toPort: args.port,
-          },
-          child,
-        ),
-    );
+    args.clientSecurityGroupIds.forEach((clientSecurityGroupId, index) => {
+      new aws.vpc.SecurityGroupIngressRule(
+        `${name}-sg-in-${index}`,
+        {
+          securityGroupId: securityGroup.id,
+          referencedSecurityGroupId: clientSecurityGroupId,
+          ipProtocol: TCP_PROTOCOL,
+          fromPort: args.port,
+          toPort: args.port,
+        },
+        child,
+      );
+    });
 
-    this.instance = new aws.rds.Instance(
+    const instance = new aws.rds.Instance(
       name,
       {
         identifier: args.identifier,
@@ -98,9 +92,9 @@ export class Database extends pulumi.ComponentResource {
         port: args.port,
         username: args.masterUsername,
         manageMasterUserPassword: true,
-        dbSubnetGroupName: this.subnetGroup.name,
-        parameterGroupName: this.parameterGroup.name,
-        vpcSecurityGroupIds: [this.securityGroup.id],
+        dbSubnetGroupName: subnetGroup.name,
+        parameterGroupName: parameterGroup.name,
+        vpcSecurityGroupIds: [securityGroup.id],
         publiclyAccessible: false,
         multiAz: false,
         backupRetentionPeriod: args.backupRetentionDays,
@@ -116,8 +110,8 @@ export class Database extends pulumi.ComponentResource {
       { parent: this, protect: args.protect },
     );
 
-    this.endpoint = this.instance.address;
-    this.masterUserSecretArn = this.instance.masterUserSecrets.apply((secrets) => secrets?.[0]?.secretArn ?? "");
+    this.endpoint = instance.address;
+    this.masterUserSecretArn = instance.masterUserSecrets.apply((secrets) => secrets?.[0]?.secretArn ?? "");
     this.registerOutputs({ endpoint: this.endpoint, masterUserSecretArn: this.masterUserSecretArn });
   }
 }

@@ -206,7 +206,7 @@ const databases = new Map(
         vpcId: network.vpcId,
         subnetIds: Object.values(network.subnetIds[spec.subnetGroup]),
         clientSecurityGroupIds: spec.clients.flatMap((client) =>
-          [...config.services[client].environments.keys()].map((env) => requireService(client, env).securityGroup.id),
+          [...config.services[client].environments.keys()].map((env) => requireService(client, env).securityGroupId),
         ),
         port: secret.port,
         masterUsername: secret.masterUsername,
