@@ -2,7 +2,7 @@ import type { Env } from "./env";
 
 const PROJECT = "thanksletter";
 
-export function sharedName(name: string): string {
+export function resourceName(name: string): string {
   return `${PROJECT}-${name}`;
 }
 

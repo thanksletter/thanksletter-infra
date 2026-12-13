@@ -82,7 +82,7 @@ async function createCertificate(
         return { zoneId: ZONE_ID, name: call.inputs.name, privateZone: false };
       },
     },
-    "thanksletter-shared",
+    "thanksletter",
     "main",
     false,
   );

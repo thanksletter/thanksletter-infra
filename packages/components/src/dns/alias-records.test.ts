@@ -38,7 +38,7 @@ async function createRecords(
         return { zoneId: ZONE_ID, name: call.inputs.name, privateZone: false };
       },
     },
-    "thanksletter-app",
+    "thanksletter",
     "dev",
     false,
   );

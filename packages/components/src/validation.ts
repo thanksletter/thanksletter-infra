@@ -34,17 +34,6 @@ export function readNamedEntries(
   return entries;
 }
 
-export function readStringAt(value: unknown, path: readonly string[]): string | null {
-  let current: unknown = value;
-  for (const key of path) {
-    if (!isFields(current)) {
-      return null;
-    }
-    current = current[key];
-  }
-  return typeof current === "string" && current !== "" ? current : null;
-}
-
 export class ConfigErrors {
   private readonly messages: string[] = [];
 

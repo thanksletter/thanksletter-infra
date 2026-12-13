@@ -1,0 +1,6 @@
+name: thanksletter
+description: Resources used by both dev and prod
+runtime:
+  name: nodejs
+  options:
+    packagemanager: npm
