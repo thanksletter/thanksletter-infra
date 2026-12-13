@@ -1,11 +1,19 @@
 import assert from "node:assert/strict";
 import { before, describe, it } from "node:test";
 import { mockArn, usePulumiMocks, valueOf } from "../pulumi-mocks";
-import { type AssumeRolePolicyDocument, GithubActionsRole, type GithubActionsRoleArgs } from "./role";
+import {
+  type AssumeRolePolicyDocument,
+  GithubActionsRole,
+  type GithubActionsRoleArgs,
+  type PolicyDocument,
+} from "./role";
 
 const PROVIDER_ARN = "arn:aws:iam::000000000000:oidc-provider/token.actions.githubusercontent.com";
 const AUDIENCE_KEY = "token.actions.githubusercontent.com:aud";
 const SUBJECT_KEY = "token.actions.githubusercontent.com:sub";
+const REPOSITORY_ARN = "arn:aws:ecr:ap-northeast-2:000000000000:repository/thanksletter-web";
+const SERVICE_ARN = "arn:aws:ecs:ap-northeast-2:000000000000:service/thanksletter-cluster/thanksletter-dev-web";
+const EXECUTION_ROLE_ARN = "arn:aws:iam::000000000000:role/thanksletter-dev-web-execution";
 
 const ARGS: GithubActionsRoleArgs = {
   roleName: "thanksletter-github-deploy",
@@ -14,6 +22,7 @@ const ARGS: GithubActionsRoleArgs = {
   branches: ["main"],
   environments: [],
   managedPolicies: ["AdministratorAccess"],
+  ecsDeployTargets: null,
   maxSessionHours: 1,
   protect: false,
 };
@@ -162,6 +171,85 @@ describe("GitHub Actions 역할", () => {
           "arn:aws:iam::aws:policy/IAMFullAccess",
         ]);
       });
+    });
+  });
+
+  describe("ECS 배포 권한을 지정하지 않으면", () => {
+    it("인라인 정책을 생성하지 않는다.", () => {
+      const deploy = new GithubActionsRole("ecs-none", ARGS);
+
+      assert.equal(deploy.ecsDeployPolicy, null);
+    });
+  });
+
+  describe("ECS 배포 권한을 지정하면", () => {
+    const WEB_ARGS: GithubActionsRoleArgs = {
+      ...ARGS,
+      repository: "thanksletter/thanksletter-web",
+      branches: ["dev"],
+      managedPolicies: [],
+      ecsDeployTargets: {
+        repositoryArns: [REPOSITORY_ARN],
+        serviceArns: [SERVICE_ARN],
+        executionRoleArns: [EXECUTION_ROLE_ARN],
+      },
+    };
+
+    it("ECR 로그인 토큰 발급을 허용한다.", async () => {
+      const deploy = new GithubActionsRole("ecs-token", WEB_ARGS);
+
+      const policy: PolicyDocument = JSON.parse(await valueOf(deploy.ecsDeployPolicy!.policy));
+
+      assert.deepEqual(policy.Statement[0], { Effect: "Allow", Action: ["ecr:GetAuthorizationToken"], Resource: "*" });
+    });
+
+    it("지정한 저장소에만 이미지 푸시를 허용한다.", async () => {
+      const deploy = new GithubActionsRole("ecs-push", WEB_ARGS);
+
+      const policy: PolicyDocument = JSON.parse(await valueOf(deploy.ecsDeployPolicy!.policy));
+
+      assert.deepEqual(policy.Statement[1].Resource, [REPOSITORY_ARN]);
+    });
+
+    it("작업 정의 조회와 등록을 허용한다.", async () => {
+      const deploy = new GithubActionsRole("ecs-task-definition", WEB_ARGS);
+
+      const policy: PolicyDocument = JSON.parse(await valueOf(deploy.ecsDeployPolicy!.policy));
+
+      assert.deepEqual(policy.Statement[2].Action, ["ecs:DescribeTaskDefinition", "ecs:RegisterTaskDefinition"]);
+    });
+
+    it("지정한 서비스에만 갱신을 허용한다.", async () => {
+      const deploy = new GithubActionsRole("ecs-service", WEB_ARGS);
+
+      const policy: PolicyDocument = JSON.parse(await valueOf(deploy.ecsDeployPolicy!.policy));
+
+      assert.deepEqual(policy.Statement[3], {
+        Effect: "Allow",
+        Action: ["ecs:DescribeServices", "ecs:UpdateService"],
+        Resource: [SERVICE_ARN],
+      });
+    });
+
+    it("지정한 실행 역할을 ECS 작업에만 넘길 수 있다.", async () => {
+      const deploy = new GithubActionsRole("ecs-pass-role", WEB_ARGS);
+
+      const policy: PolicyDocument = JSON.parse(await valueOf(deploy.ecsDeployPolicy!.policy));
+
+      assert.deepEqual(policy.Statement[4], {
+        Effect: "Allow",
+        Action: ["iam:PassRole"],
+        Resource: [EXECUTION_ROLE_ARN],
+        Condition: { StringEquals: { "iam:PassedToService": "ecs-tasks.amazonaws.com" } },
+      });
+    });
+
+    it("정책을 생성한 역할에 연결한다.", async () => {
+      const deploy = new GithubActionsRole("ecs-role", WEB_ARGS);
+
+      const role = await valueOf(deploy.ecsDeployPolicy!.role);
+
+      assert.equal(role, "thanksletter-github-deploy");
     });
   });
 

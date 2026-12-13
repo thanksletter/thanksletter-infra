@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { parseGithubActionsRolesSpec } from "./validate";
+import { parseRepositoriesSpec } from "../container-registry";
+import { parseServicesSpec } from "../container-service";
+import { parseGithubActionsRolesSpec, validateGithubActionsRolesSpec } from "./validate";
 
 const ROLE = {
   repository: "thanksletter/thanksletter-infra",
@@ -8,12 +10,18 @@ const ROLE = {
   managedPolicies: ["AdministratorAccess"],
 };
 
+const WEB_DEPLOY = {
+  repository: "thanksletter/thanksletter-web",
+  branches: ["dev"],
+  ecsDeploy: { repositories: ["web"], services: { web: ["dev"] } },
+};
+
 describe("GitHub Actions 역할 설정", () => {
   describe("모든 값을 지정하면", () => {
     it("역할 이름별로 지정한 설정을 읽는다.", () => {
       const roles = parseGithubActionsRolesSpec({ deploy: { ...ROLE, maxSessionHours: 2, protect: true } });
 
-      assert.deepEqual(roles, { deploy: { ...ROLE, environments: [], maxSessionHours: 2, protect: true } });
+      assert.deepEqual(roles, { deploy: { ...ROLE, environments: [], ecsDeploy: null, maxSessionHours: 2, protect: true } });
     });
   });
 
@@ -21,7 +29,7 @@ describe("GitHub Actions 역할 설정", () => {
     it("세션 1시간, 삭제 보호 비활성화를 사용한다.", () => {
       const roles = parseGithubActionsRolesSpec({ deploy: ROLE });
 
-      assert.deepEqual(roles, { deploy: { ...ROLE, environments: [], maxSessionHours: 1, protect: false } });
+      assert.deepEqual(roles, { deploy: { ...ROLE, environments: [], ecsDeploy: null, maxSessionHours: 1, protect: false } });
     });
   });
 
@@ -104,11 +112,58 @@ describe("GitHub Actions 역할 설정", () => {
     });
   });
 
-  describe("관리형 정책이 하나도 없으면", () => {
+  describe("관리형 정책과 ECS 배포 권한을 모두 지정하지 않으면", () => {
     it("오류가 발생한다.", () => {
       assert.throws(
         () => parseGithubActionsRolesSpec({ deploy: { ...ROLE, managedPolicies: [] } }),
-        /githubActionsRoles\.deploy\.managedPolicies: 값이 1개 이상인 목록/,
+        /githubActionsRoles\.deploy: managedPolicies 또는 ecsDeploy 를 지정해야 합니다/,
+      );
+    });
+  });
+
+  describe("ECS 배포 권한만 지정하면", () => {
+    it("저장소와 서비스 환경을 읽는다.", () => {
+      const roles = parseGithubActionsRolesSpec({ "web-dev": WEB_DEPLOY });
+
+      assert.deepEqual(roles["web-dev"].ecsDeploy, { repositories: ["web"], services: { web: ["dev"] } });
+    });
+
+    it("관리형 정책은 빈 목록으로 읽는다.", () => {
+      const roles = parseGithubActionsRolesSpec({ "web-dev": WEB_DEPLOY });
+
+      assert.deepEqual(roles["web-dev"].managedPolicies, []);
+    });
+  });
+
+  describe("ECS 배포 권한에 저장소가 없으면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => parseGithubActionsRolesSpec({ "web-dev": { ...WEB_DEPLOY, ecsDeploy: { services: { web: ["dev"] } } } }),
+        /githubActionsRoles\.web-dev\.ecsDeploy\.repositories: 값이 1개 이상인 목록/,
+      );
+    });
+  });
+
+  describe("ECS 배포 권한의 서비스 환경이 비어 있으면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () =>
+          parseGithubActionsRolesSpec({
+            "web-dev": { ...WEB_DEPLOY, ecsDeploy: { repositories: ["web"], services: { web: [] } } },
+          }),
+        /githubActionsRoles\.web-dev\.ecsDeploy\.services\.web: 환경이 1개 이상인 목록/,
+      );
+    });
+  });
+
+  describe("ECS 배포 권한에 dev, prod가 아닌 환경을 지정하면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () =>
+          parseGithubActionsRolesSpec({
+            "web-dev": { ...WEB_DEPLOY, ecsDeploy: { repositories: ["web"], services: { web: ["stage"] } } },
+          }),
+        /githubActionsRoles\.web-dev\.ecsDeploy\.services\.web\[0\]: 환경 이름은 dev, prod 중 하나/,
       );
     });
   });
@@ -149,6 +204,70 @@ describe("GitHub Actions 역할 설정", () => {
       assert.throws(
         () => parseGithubActionsRolesSpec({ deploy: { ...ROLE, tags: ["main"] } }),
         /githubActionsRoles\.deploy\.tags: 허용되지 않은 설정 키/,
+      );
+    });
+  });
+});
+
+describe("GitHub Actions 역할 참조 검증", () => {
+  const references = {
+    repositories: parseRepositoriesSpec({ web: { lifecycleRules: [{ tagStatus: "untagged", expireDays: 7 }] } }),
+    services: parseServicesSpec({
+      web: {
+        repository: "web",
+        loadBalancer: "public",
+        subnetGroup: "app",
+        healthCheckPath: "/healthz",
+        cpu: 256,
+        memory: 512,
+        environments: { dev: { hosts: ["dev.thanksletter.com"], listenerPriority: 100 } },
+      },
+    }),
+  };
+
+  describe("참조하는 저장소와 서비스 환경이 모두 있으면", () => {
+    it("오류가 발생하지 않는다.", () => {
+      const roles = parseGithubActionsRolesSpec({ "web-dev": WEB_DEPLOY });
+
+      assert.doesNotThrow(() => validateGithubActionsRolesSpec(roles, references));
+    });
+  });
+
+  describe("컨테이너 저장소가 없으면", () => {
+    it("오류가 발생한다.", () => {
+      const roles = parseGithubActionsRolesSpec({
+        "web-dev": { ...WEB_DEPLOY, ecsDeploy: { repositories: ["api"], services: { web: ["dev"] } } },
+      });
+
+      assert.throws(
+        () => validateGithubActionsRolesSpec(roles, references),
+        /githubActionsRoles\.web-dev\.ecsDeploy\.repositories: api 컨테이너 저장소가 없습니다/,
+      );
+    });
+  });
+
+  describe("서비스가 없으면", () => {
+    it("오류가 발생한다.", () => {
+      const roles = parseGithubActionsRolesSpec({
+        "web-dev": { ...WEB_DEPLOY, ecsDeploy: { repositories: ["web"], services: { api: ["dev"] } } },
+      });
+
+      assert.throws(
+        () => validateGithubActionsRolesSpec(roles, references),
+        /githubActionsRoles\.web-dev\.ecsDeploy\.services\.api: api 서비스가 없습니다/,
+      );
+    });
+  });
+
+  describe("서비스에 없는 환경을 지정하면", () => {
+    it("오류가 발생한다.", () => {
+      const roles = parseGithubActionsRolesSpec({
+        "web-dev": { ...WEB_DEPLOY, ecsDeploy: { repositories: ["web"], services: { web: ["prod"] } } },
+      });
+
+      assert.throws(
+        () => validateGithubActionsRolesSpec(roles, references),
+        /githubActionsRoles\.web-dev\.ecsDeploy\.services\.web: web 서비스에 prod 환경이 없습니다/,
       );
     });
   });
