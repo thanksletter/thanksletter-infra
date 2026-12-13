@@ -10,10 +10,10 @@ if [ -z "${SLACK_WEBHOOK:-}" ]; then
 fi
 
 case "$RESULT" in
-  success) STATUS="✅ [Infra] $JOB 완료" ;;
-  failure) STATUS="❌ [Infra] $JOB 실패" ;;
-  cancelled) STATUS="⚠️ [Infra] $JOB 취소" ;;
-  *) STATUS="⚠️ [Infra] $JOB 확인 필요" ;;
+  success) STATUS="✅ [TL Infra] $JOB 완료" ;;
+  failure) STATUS="❌ [TL Infra] $JOB 실패" ;;
+  cancelled) STATUS="⚠️ [TL Infra] $JOB 취소" ;;
+  *) STATUS="⚠️ [TL Infra] $JOB 확인 필요" ;;
 esac
 
 RUN_URL="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
