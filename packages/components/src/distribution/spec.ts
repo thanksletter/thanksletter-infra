@@ -6,6 +6,7 @@ export interface DistributionSpec {
   originDomain: string;
   cachedPaths: string[];
   priceClass: PriceClass;
+  basicAuth: boolean;
   protect: boolean;
 }
 
@@ -13,6 +14,8 @@ export type DistributionsSpec = Record<string, DistributionSpec>;
 
 export interface DistributionSecretSpec {
   originVerifyToken: string;
+  basicAuthUsername: string | null;
+  basicAuthPassword: string | null;
 }
 
 export type DistributionSecretsSpec = Record<string, DistributionSecretSpec>;

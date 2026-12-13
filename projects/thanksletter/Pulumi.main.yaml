@@ -56,6 +56,7 @@ config:
       loadBalancer: public
       originDomain: origin-dev.thanksletter.com
       priceClass: PriceClass_200
+      basicAuth: true
       protect: false
       cachedPaths:
         - /_next/static/*
@@ -254,6 +255,10 @@ config:
     web-dev:
       originVerifyToken:
         secure: v1:ak0xnuVWGUD8/RCC:DEW87f8069T0mx7CYLD/Pq37vtDtFEJy1kNVunHE8J4LDfucL3eiHxzVYiyJnz1gIhzVJLovnLHo5lNvXziMsw==
+      basicAuthUsername:
+        secure: v1:F2rHZtVeOXujz8Be:+VKrxEW+k2hcPDHe9kiDWpzeBo1LGRzPoW3K0hHKdkRuFA==
+      basicAuthPassword:
+        secure: v1:+ily3OkpVM0nMzT+:8aaWm2Mk1+Lyq/m1nOz9PiECLTvVcNFljPwsRceSDJw=
     web-prod:
       originVerifyToken:
         secure: v1:tpCyNIBVO+M/ung6:81buyadiKqG57cbseL9xJt8JPQv6+pgWdDJuPtEvCRZS4hTd9uzIp8m3OO56wd/1o+EwA1q+BqGel/ynebf4CQ==

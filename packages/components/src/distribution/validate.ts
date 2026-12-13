@@ -16,6 +16,9 @@ const ERROR_TITLE = "CloudFront 배포 설정이 올바르지 않습니다";
 const SECRET_ERROR_TITLE = "CloudFront 배포 비밀 설정이 올바르지 않습니다";
 const CACHED_PATH_PATTERN = /^\/[A-Za-z0-9_\-./]*\*?$/;
 const ORIGIN_VERIFY_TOKEN_PATTERN = /^[A-Za-z0-9]{32,128}$/;
+const BASIC_AUTH_USERNAME_PATTERN = /^[A-Za-z0-9._-]{3,64}$/;
+const BASIC_AUTH_PASSWORD_PATTERN = /^[\x21-\x7E]{8,128}$/;
+const DEFAULT_BASIC_AUTH = false;
 const MIN_CACHED_PATHS = 1;
 const MAX_CACHED_PATHS = 24;
 const DEFAULT_PROTECT = false;
@@ -27,12 +30,15 @@ const DISTRIBUTION_KEY = {
   originDomain: "originDomain",
   cachedPaths: "cachedPaths",
   priceClass: "priceClass",
+  basicAuth: "basicAuth",
   protect: "protect",
 } as const satisfies { [K in keyof DistributionSpec]-?: K };
 const DISTRIBUTION_KEYS: readonly string[] = Object.values(DISTRIBUTION_KEY);
 
 const SECRET_KEY = {
   originVerifyToken: "originVerifyToken",
+  basicAuthUsername: "basicAuthUsername",
+  basicAuthPassword: "basicAuthPassword",
 } as const satisfies { [K in keyof DistributionSecretSpec]-?: K };
 const SECRET_KEYS: readonly string[] = Object.values(SECRET_KEY);
 
@@ -66,6 +72,7 @@ export function parseDistributionsSpec(value: unknown, path = "distributions"): 
       originDomain: normalizeDomain(reader.string(DISTRIBUTION_KEY.originDomain)),
       cachedPaths: parseCachedPaths(reader),
       priceClass: reader.oneOf(DISTRIBUTION_KEY.priceClass, PRICE_CLASSES),
+      basicAuth: reader.boolean(DISTRIBUTION_KEY.basicAuth, DEFAULT_BASIC_AUTH),
       protect: reader.boolean(DISTRIBUTION_KEY.protect, DEFAULT_PROTECT),
     };
   }
@@ -171,7 +178,18 @@ export function parseDistributionSecretsSpec(value: unknown, path = "distributio
     if (token !== "" && !ORIGIN_VERIFY_TOKEN_PATTERN.test(token)) {
       errors.add(`${reader.at(SECRET_KEY.originVerifyToken)}: 영문과 숫자 32~128자여야 합니다.`);
     }
-    specs[name] = { originVerifyToken: token };
+    const username = reader.optionalString(SECRET_KEY.basicAuthUsername);
+    const password = reader.optionalString(SECRET_KEY.basicAuthPassword);
+    if (username !== null && !BASIC_AUTH_USERNAME_PATTERN.test(username)) {
+      errors.add(`${reader.at(SECRET_KEY.basicAuthUsername)}: 영문, 숫자, 점, 밑줄, 하이픈 3~64자여야 합니다.`);
+    }
+    if (password !== null && !BASIC_AUTH_PASSWORD_PATTERN.test(password)) {
+      errors.add(`${reader.at(SECRET_KEY.basicAuthPassword)}: 공백을 제외한 ASCII 문자 8~128자여야 합니다.`);
+    }
+    if ((username === null) !== (password === null)) {
+      errors.add(`${path}.${name}: Basic 인증 아이디와 비밀번호를 함께 지정해야 합니다.`);
+    }
+    specs[name] = { originVerifyToken: token, basicAuthUsername: username, basicAuthPassword: password };
   }
   errors.throwIfAny(SECRET_ERROR_TITLE);
   return specs;
@@ -183,9 +201,18 @@ export function validateDistributionSecretsSpec(
   path = "distributionSecrets",
 ): void {
   const errors = new ConfigErrors();
-  for (const name of Object.keys(distributions)) {
-    if (!(name in secrets)) {
+  for (const [name, distribution] of Object.entries(distributions)) {
+    const secret = secrets[name];
+    if (secret === undefined) {
       errors.add(`${path}.${name}: ${name} 배포의 비밀 설정을 지정해야 합니다.`);
+      continue;
+    }
+    const hasCredentials = secret.basicAuthUsername !== null;
+    if (distribution.basicAuth && !hasCredentials) {
+      errors.add(`${path}.${name}: ${name} 배포의 Basic 인증 아이디와 비밀번호를 지정해야 합니다.`);
+    }
+    if (!distribution.basicAuth && hasCredentials) {
+      errors.add(`${path}.${name}: ${name} 배포는 Basic 인증을 사용하지 않습니다.`);
     }
   }
   for (const name of Object.keys(secrets)) {

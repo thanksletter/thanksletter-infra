@@ -141,6 +141,12 @@ const distributions = new Map(
         zoneName: config.certificate.zoneName,
         aliases: distributionAliases(config.environments, key),
         redirects: distributionRedirects(config.environments, key),
+        basicAuthCredentials: spec.basicAuth
+          ? config.distributionSecrets.apply((secrets) => {
+              const secret = requireDistributionSecret(secrets, key);
+              return { username: secret.basicAuthUsername ?? "", password: secret.basicAuthPassword ?? "" };
+            })
+          : null,
         certificateArn: edgeCertificate.certificateArn,
         loadBalancerDnsName: loadBalancer.dnsName,
         loadBalancerZoneId: loadBalancer.zoneId,
