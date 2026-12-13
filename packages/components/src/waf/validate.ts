@@ -18,11 +18,12 @@ const DEFAULT_WINDOW_SECONDS = 300;
 const DEFAULT_LOG_RETENTION_DAYS = 7;
 const DEFAULT_PROTECT = false;
 const MIN_MANAGED_RULES = 1;
+const MIN_DISTRIBUTIONS = 1;
 const RATE_LIMIT = { min: 10, max: 2_000_000_000, fallback: 1000 };
 const ANY_INTEGER = { min: 0, max: Number.MAX_SAFE_INTEGER, fallback: 0 };
 
 const WEB_ACL_KEY = {
-  distribution: "distribution",
+  distributions: "distributions",
   managedRules: "managedRules",
   rateLimit: "rateLimit",
   logRetentionDays: "logRetentionDays",
@@ -45,6 +46,14 @@ const RATE_LIMIT_KEYS: readonly string[] = Object.values(RATE_LIMIT_KEY);
 
 function readAction(reader: FieldReader, key: string): RuleAction {
   return reader.has(key) ? reader.oneOf(key, RULE_ACTIONS) : DEFAULT_ACTION;
+}
+
+function parseDistributions(reader: FieldReader): string[] {
+  const distributions = reader.stringList(WEB_ACL_KEY.distributions, MIN_DISTRIBUTIONS);
+  if (new Set(distributions).size !== distributions.length) {
+    reader.errors.add(`${reader.at(WEB_ACL_KEY.distributions)}: 같은 배포를 두 번 지정할 수 없습니다.`);
+  }
+  return distributions;
 }
 
 function parseManagedRules(reader: FieldReader): ManagedRuleSpec[] {
@@ -110,7 +119,7 @@ export function parseWebAclsSpec(value: unknown, path = "webAcls"): WebAclsSpec 
       continue;
     }
     specs[name] = {
-      distribution: reader.string(WEB_ACL_KEY.distribution),
+      distributions: parseDistributions(reader),
       managedRules: parseManagedRules(reader),
       rateLimit: parseRateLimit(entry[WEB_ACL_KEY.rateLimit], reader.at(WEB_ACL_KEY.rateLimit), errors),
       logRetentionDays: parseLogRetentionDays(reader),
@@ -125,20 +134,22 @@ export function validateWebAclsSpec(specs: WebAclsSpec, distributions: Distribut
   const errors = new ConfigErrors();
   const owners = new Map<string, string>();
   for (const [name, spec] of Object.entries(specs)) {
-    const at = `${path}.${name}.${WEB_ACL_KEY.distribution}`;
-    if (!(spec.distribution in distributions)) {
-      errors.add(`${at}: ${spec.distribution} 배포가 없습니다.`);
+    const at = `${path}.${name}.${WEB_ACL_KEY.distributions}`;
+    for (const distribution of spec.distributions) {
+      if (!(distribution in distributions)) {
+        errors.add(`${at}: ${distribution} 배포가 없습니다.`);
+      }
+      const owner = owners.get(distribution);
+      if (owner !== undefined && owner !== name) {
+        errors.add(`${at}: ${distribution} 배포에는 ${owner} Web ACL이 이미 연결되어 있습니다.`);
+      }
+      owners.set(distribution, name);
     }
-    const owner = owners.get(spec.distribution);
-    if (owner !== undefined) {
-      errors.add(`${at}: ${spec.distribution} 배포에는 ${owner} Web ACL이 이미 연결되어 있습니다.`);
-    }
-    owners.set(spec.distribution, name);
   }
   errors.throwIfAny(ERROR_TITLE);
 }
 
 export function webAclFor(specs: WebAclsSpec, distribution: string): string | null {
-  const found = Object.entries(specs).find(([, spec]) => spec.distribution === distribution);
+  const found = Object.entries(specs).find(([, spec]) => spec.distributions.includes(distribution));
   return found === undefined ? null : found[0];
 }

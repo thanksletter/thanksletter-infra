@@ -24,7 +24,7 @@ export interface RateLimitSpec {
 }
 
 export interface WebAclSpec {
-  distribution: string;
+  distributions: string[];
   managedRules: ManagedRuleSpec[];
   rateLimit: RateLimitSpec;
   logRetentionDays: number;

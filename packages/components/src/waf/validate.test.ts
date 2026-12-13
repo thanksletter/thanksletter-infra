@@ -4,7 +4,7 @@ import type { DistributionsSpec } from "../distribution";
 import { parseWebAclsSpec, validateWebAclsSpec, webAclFor } from "./validate";
 
 const WEB_ACL = {
-  distribution: "web",
+  distributions: ["web-dev", "web-prod"],
   managedRules: [{ name: "AWSManagedRulesCommonRuleSet" }],
   rateLimit: { limit: 1000 },
 };
@@ -17,7 +17,7 @@ const DISTRIBUTION = {
   protect: false,
 };
 
-const DISTRIBUTIONS: DistributionsSpec = { web: DISTRIBUTION, admin: DISTRIBUTION };
+const DISTRIBUTIONS: DistributionsSpec = { "web-dev": DISTRIBUTION, "web-prod": DISTRIBUTION, admin: DISTRIBUTION };
 
 function parseWith(fields: Record<string, unknown>) {
   return parseWebAclsSpec({ web: { ...WEB_ACL, ...fields } });
@@ -28,7 +28,7 @@ describe("WAF 설정 검증", () => {
     assert.deepEqual(
       parseWebAclsSpec({
         web: {
-          distribution: "web",
+          distributions: ["web-dev"],
           managedRules: [
             { name: "AWSManagedRulesAmazonIpReputationList", action: "block" },
             { name: "AWSManagedRulesKnownBadInputsRuleSet", action: "count" },
@@ -40,7 +40,7 @@ describe("WAF 설정 검증", () => {
       }),
       {
         web: {
-          distribution: "web",
+          distributions: ["web-dev"],
           managedRules: [
             { name: "AWSManagedRulesAmazonIpReputationList", action: "block" },
             { name: "AWSManagedRulesKnownBadInputsRuleSet", action: "count" },
@@ -55,7 +55,7 @@ describe("WAF 설정 검증", () => {
 
   it("동작과 기간을 지정하지 않으면 기록만 하는 count와 기본값을 사용한다.", () => {
     assert.deepEqual(parseWebAclsSpec({ web: WEB_ACL }).web, {
-      distribution: "web",
+      distributions: ["web-dev", "web-prod"],
       managedRules: [{ name: "AWSManagedRulesCommonRuleSet", action: "count" }],
       rateLimit: { limit: 1000, windowSeconds: 300, action: "count" },
       logRetentionDays: 7,
@@ -67,8 +67,15 @@ describe("WAF 설정 검증", () => {
     assert.throws(() => parseWebAclsSpec({}), /webAcls:/);
   });
 
-  it("배포를 지정하지 않으면 오류가 발생한다.", () => {
-    assert.throws(() => parseWith({ distribution: undefined }), /webAcls\.web\.distribution: 값을 지정해야 합니다/);
+  it("배포를 하나도 지정하지 않으면 오류가 발생한다.", () => {
+    assert.throws(() => parseWith({ distributions: [] }), /webAcls\.web\.distributions: 값이 1개 이상/);
+  });
+
+  it("같은 배포를 두 번 지정하면 오류가 발생한다.", () => {
+    assert.throws(
+      () => parseWith({ distributions: ["web-dev", "web-dev"] }),
+      /webAcls\.web\.distributions: 같은 배포를 두 번 지정할 수 없습니다/,
+    );
   });
 
   describe("관리형 규칙", () => {
@@ -141,31 +148,32 @@ describe("WAF 설정 검증", () => {
 });
 
 describe("WAF와 배포 검증", () => {
-  it("있는 배포에 하나씩 연결하면 검증을 통과한다.", () => {
-    const specs = parseWebAclsSpec({ web: WEB_ACL, admin: { ...WEB_ACL, distribution: "admin" } });
+  it("Web ACL 하나를 여러 배포에 연결하면 검증을 통과한다.", () => {
+    const specs = parseWebAclsSpec({ web: WEB_ACL, admin: { ...WEB_ACL, distributions: ["admin"] } });
 
     assert.doesNotThrow(() => validateWebAclsSpec(specs, DISTRIBUTIONS));
   });
 
   it("없는 배포를 지정하면 오류가 발생한다.", () => {
-    const specs = parseWebAclsSpec({ web: { ...WEB_ACL, distribution: "missing" } });
+    const specs = parseWebAclsSpec({ web: { ...WEB_ACL, distributions: ["web-dev", "missing"] } });
 
-    assert.throws(() => validateWebAclsSpec(specs, DISTRIBUTIONS), /webAcls\.web\.distribution: missing 배포가 없습니다/);
+    assert.throws(() => validateWebAclsSpec(specs, DISTRIBUTIONS), /webAcls\.web\.distributions: missing 배포가 없습니다/);
   });
 
   it("한 배포에 Web ACL을 두 개 연결하면 오류가 발생한다.", () => {
-    const specs = parseWebAclsSpec({ web: WEB_ACL, extra: WEB_ACL });
+    const specs = parseWebAclsSpec({ web: WEB_ACL, extra: { ...WEB_ACL, distributions: ["web-prod"] } });
 
     assert.throws(
       () => validateWebAclsSpec(specs, DISTRIBUTIONS),
-      /webAcls\.extra\.distribution: web 배포에는 web Web ACL이 이미 연결되어 있습니다/,
+      /webAcls\.extra\.distributions: web-prod 배포에는 web Web ACL이 이미 연결되어 있습니다/,
     );
   });
 
   it("배포에 연결된 Web ACL 이름을 찾는다.", () => {
     const specs = parseWebAclsSpec({ web: WEB_ACL });
 
-    assert.equal(webAclFor(specs, "web"), "web");
+    assert.equal(webAclFor(specs, "web-dev"), "web");
+    assert.equal(webAclFor(specs, "web-prod"), "web");
     assert.equal(webAclFor(specs, "admin"), null);
   });
 });

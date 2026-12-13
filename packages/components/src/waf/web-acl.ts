@@ -71,7 +71,7 @@ export function webAclRules(spec: Pick<WebAclSpec, "managedRules" | "rateLimit">
   return [...managed, rateLimitRule(spec.rateLimit, managed.length)];
 }
 
-export interface WebAclArgs extends Omit<WebAclSpec, "distribution"> {
+export interface WebAclArgs extends Omit<WebAclSpec, "distributions"> {
   webAclName: string;
 }
 

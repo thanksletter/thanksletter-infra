@@ -45,7 +45,10 @@ function parseEcsDeploy(value: unknown, path: string, errors: ConfigErrors): Ecs
     return null;
   }
   const services: Record<string, Env[]> = {};
-  for (const [service, envs] of readNamedEntries(value[ECS_DEPLOY_KEY.services], reader.at(ECS_DEPLOY_KEY.services), errors)) {
+  const serviceEntries = reader.has(ECS_DEPLOY_KEY.services)
+    ? readNamedEntries(value[ECS_DEPLOY_KEY.services], reader.at(ECS_DEPLOY_KEY.services), errors)
+    : [];
+  for (const [service, envs] of serviceEntries) {
     const at = `${reader.at(ECS_DEPLOY_KEY.services)}.${service}`;
     if (!Array.isArray(envs) || envs.length < MIN_ECS_DEPLOY_ITEMS) {
       errors.add(`${at}: 환경이 ${MIN_ECS_DEPLOY_ITEMS}개 이상인 목록을 지정해야 합니다.`);

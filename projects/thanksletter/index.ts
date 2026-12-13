@@ -103,12 +103,11 @@ function requireDistributionSecret(secrets: DistributionSecretsSpec, key: string
   return secret;
 }
 
-function originVerify(loadBalancer: string): OriginVerify | null {
-  const fronting = Object.entries(config.distributions).find(([, spec]) => spec.loadBalancer === loadBalancer);
-  if (fronting === undefined) {
+function originVerify(env: Env, loadBalancer: string): OriginVerify | null {
+  const key = config.environments.get(env)?.dns?.distribution ?? null;
+  if (key === null || config.distributions[key]?.loadBalancer !== loadBalancer) {
     return null;
   }
-  const [key] = fronting;
   return {
     header: ORIGIN_VERIFY_HEADER,
     token: config.distributionSecrets.apply((secrets) => requireDistributionSecret(secrets, key).originVerifyToken),
@@ -143,7 +142,9 @@ const distributions = new Map(
         certificateArn: edgeCertificate.certificateArn,
         loadBalancerDnsName: loadBalancer.dnsName,
         loadBalancerZoneId: loadBalancer.zoneId,
-        originVerifyToken: originVerify(spec.loadBalancer)?.token ?? "",
+        originVerifyToken: config.distributionSecrets.apply(
+          (secrets) => requireDistributionSecret(secrets, key).originVerifyToken,
+        ),
         webAclArn: webAclArnFor(key),
       }),
     ] as const;
@@ -181,7 +182,7 @@ const services = new Map(Object.entries(config.services).flatMap(([key, spec]) =
       repositoryUrl: repository.repositoryUrl,
       initialImageTag: `${env}-initial`,
       containerPort: config.containerPorts.apply((ports) => requireContainerPort(ports, key, env)),
-      originVerify: originVerify(spec.loadBalancer),
+      originVerify: originVerify(env, spec.loadBalancer),
     });
     return [envName(env, key), service] as const;
   });
@@ -266,6 +267,7 @@ const environmentRecords = [...config.environments].flatMap(([env, spec]) => {
       target instanceof Distribution
         ? { dnsName: target.domainName, zoneId: target.hostedZoneId }
         : { dnsName: target.dnsName, zoneId: target.zoneId },
+    ipv6: target instanceof Distribution,
   });
   return [[env, records.fqdns] as const];
 });

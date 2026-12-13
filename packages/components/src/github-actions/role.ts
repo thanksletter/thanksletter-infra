@@ -97,20 +97,29 @@ export interface ResolvedEcsDeployTargets {
   executionRoleArns: string[];
 }
 
+function serviceDeployStatements(targets: ResolvedEcsDeployTargets): PolicyStatement[] {
+  if (targets.serviceArns.length === 0) {
+    return [];
+  }
+  return [
+    { Effect: "Allow", Action: TASK_DEFINITION_ACTIONS, Resource: ANY_RESOURCE },
+    { Effect: "Allow", Action: SERVICE_ACTIONS, Resource: targets.serviceArns },
+    {
+      Effect: "Allow",
+      Action: ["iam:PassRole"],
+      Resource: targets.executionRoleArns,
+      Condition: { StringEquals: { "iam:PassedToService": ECS_TASKS_SERVICE } },
+    },
+  ];
+}
+
 export function ecsDeployPolicyDocument(targets: ResolvedEcsDeployTargets): string {
   const document: PolicyDocument = {
     Version: POLICY_VERSION,
     Statement: [
       { Effect: "Allow", Action: ["ecr:GetAuthorizationToken"], Resource: ANY_RESOURCE },
       { Effect: "Allow", Action: ECR_PUSH_ACTIONS, Resource: targets.repositoryArns },
-      { Effect: "Allow", Action: TASK_DEFINITION_ACTIONS, Resource: ANY_RESOURCE },
-      { Effect: "Allow", Action: SERVICE_ACTIONS, Resource: targets.serviceArns },
-      {
-        Effect: "Allow",
-        Action: ["iam:PassRole"],
-        Resource: targets.executionRoleArns,
-        Condition: { StringEquals: { "iam:PassedToService": ECS_TASKS_SERVICE } },
-      },
+      ...serviceDeployStatements(targets),
     ],
   };
   return JSON.stringify(document);
