@@ -167,6 +167,14 @@ describe("데이터베이스", () => {
       assert.equal(family, "mysql8.4");
     });
 
+    it("이름에 엔진 계열을 넣는다.", async () => {
+      const database = new Database("db-param-name", ARGS);
+
+      const groupName = await valueOf(database.parameterGroup.name);
+
+      assert.equal(groupName, "thanksletter-main-mysql8-4");
+    });
+
     it("지정한 파라미터를 적용한다.", async () => {
       const database = new Database("db-params", ARGS);
 
