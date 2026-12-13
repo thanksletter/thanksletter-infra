@@ -47,6 +47,14 @@ describe("Fargate 서비스", () => {
       assert.equal(name, "thanksletter-dev-web");
     });
 
+    it("서비스 ARN을 반환한다.", async () => {
+      const web = new FargateService("service-arn", ARGS);
+
+      const arn = await valueOf(web.serviceArn);
+
+      assert.equal(arn, mockArn("service-arn"));
+    });
+
     it("지정한 클러스터에 배치한다.", async () => {
       const web = new FargateService("service-cluster", ARGS);
 

@@ -97,6 +97,7 @@ export class FargateService extends pulumi.ComponentResource {
   readonly listenerRule: aws.lb.ListenerRule;
   readonly service: aws.ecs.Service;
   readonly serviceName: pulumi.Output<string>;
+  readonly serviceArn: pulumi.Output<string>;
   readonly taskDefinitionFamily: pulumi.Output<string>;
   readonly executionRoleArn: pulumi.Output<string>;
 
@@ -265,10 +266,12 @@ export class FargateService extends pulumi.ComponentResource {
     );
 
     this.serviceName = this.service.name;
+    this.serviceArn = this.service.arn;
     this.taskDefinitionFamily = this.taskDefinition.family;
     this.executionRoleArn = this.executionRole.arn;
     this.registerOutputs({
       serviceName: this.serviceName,
+      serviceArn: this.serviceArn,
       taskDefinitionFamily: this.taskDefinitionFamily,
       executionRoleArn: this.executionRoleArn,
     });

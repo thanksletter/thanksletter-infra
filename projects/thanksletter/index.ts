@@ -6,6 +6,8 @@ import {
   Certificate,
   Cluster,
   type ContainerPortsSpec,
+  type EcsDeploySpec,
+  type EcsDeployTargets,
   type Env,
   envName,
   FargateService,
@@ -49,20 +51,6 @@ const buckets = new Map(
   ]),
 );
 
-const githubOidcProvider = new GithubOidcProvider(resourceName("github-oidc"), {
-  protect: Object.values(config.githubActionsRoles).some((spec) => spec.protect),
-});
-const githubActionsRoles = new Map(
-  Object.entries(config.githubActionsRoles).map(([key, spec]) => [
-    key,
-    new GithubActionsRole(resourceName(`github-${key}`), {
-      ...spec,
-      roleName: resourceName(`github-${key}`),
-      providerArn: githubOidcProvider.arn,
-    }),
-  ]),
-);
-
 function requireLoadBalancer(key: string): LoadBalancer {
   const loadBalancer = loadBalancers.get(key);
   if (loadBalancer === undefined) {
@@ -92,7 +80,7 @@ const cluster = new Cluster(resourceName("cluster"), {
   containerInsights: false,
 });
 const region = aws.config.requireRegion();
-const services = Object.entries(config.services).flatMap(([key, spec]) => {
+const services = new Map(Object.entries(config.services).flatMap(([key, spec]) => {
   const loadBalancer = requireLoadBalancer(spec.loadBalancer);
   const repository = requireRepository(spec.repository);
   return [...spec.environments].map(([env, environment]) => {
@@ -111,9 +99,45 @@ const services = Object.entries(config.services).flatMap(([key, spec]) => {
       initialImageTag: `${env}-initial`,
       containerPort: config.containerPorts.apply((ports) => requireContainerPort(ports, key, env)),
     });
-    return [envName(env, key), service.taskDefinitionFamily] as const;
+    return [envName(env, key), service] as const;
   });
+}));
+
+function requireService(key: string, env: Env): FargateService {
+  const service = services.get(envName(env, key));
+  if (service === undefined) {
+    throw new Error(`${key} 서비스의 ${env} 환경이 없습니다.`);
+  }
+  return service;
+}
+
+function ecsDeployTargets(spec: EcsDeploySpec | null): EcsDeployTargets | null {
+  if (spec === null) {
+    return null;
+  }
+  const targets = Object.entries(spec.services).flatMap(([key, envs]) => envs.map((env) => requireService(key, env)));
+  return {
+    repositoryArns: spec.repositories.map((key) => requireRepository(key).arn),
+    serviceArns: targets.map((service) => service.serviceArn),
+    executionRoleArns: targets.map((service) => service.executionRoleArn),
+  };
+}
+
+
+const githubOidcProvider = new GithubOidcProvider(resourceName("github-oidc"), {
+  protect: Object.values(config.githubActionsRoles).some((spec) => spec.protect),
 });
+const githubActionsRoles = new Map(
+  Object.entries(config.githubActionsRoles).map(([key, spec]) => [
+    key,
+    new GithubActionsRole(resourceName(`github-${key}`), {
+      ...spec,
+      roleName: resourceName(`github-${key}`),
+      providerArn: githubOidcProvider.arn,
+      ecsDeployTargets: ecsDeployTargets(spec.ecsDeploy),
+    }),
+  ]),
+);
 
 const environmentRecords = [...config.environments].flatMap(([env, spec]) => {
   if (spec.dns === null) {
@@ -146,4 +170,6 @@ export const githubActionsRoleArns = pulumi.secret(
 );
 export const domains = Object.fromEntries(environmentRecords);
 export const clusterName = cluster.clusterName;
-export const serviceTaskFamilies = Object.fromEntries(services);
+export const serviceTaskFamilies = Object.fromEntries(
+  [...services].map(([name, service]) => [name, service.taskDefinitionFamily]),
+);
