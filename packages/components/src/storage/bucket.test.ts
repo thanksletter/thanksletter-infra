@@ -153,7 +153,7 @@ const PUBLIC_ACCESS_FLAGS = [
   "blockPublicPolicy",
   "restrictPublicBuckets",
 ];
-const STATEMENT_IDS = ["DenyInsecureTransport"];
+const STATEMENT_IDS = ["DenyInsecureTransport", "DenyOutdatedTls"];
 describe("S3 버킷 컴포넌트", () => {
   describe("버킷", () => {
     it("지정한 이름으로 버킷을 생성한다.", async () => {
@@ -310,7 +310,7 @@ describe("S3 버킷 컴포넌트", () => {
       assert.equal(policy.Version, "2012-10-17");
     });
 
-    it("정책에는 HTTP 요청 거부 규칙만 있다.", async () => {
+    it("정책에는 HTTP 요청 거부와 TLS 1.2 미만 요청 거부, 두 규칙만 있다.", async () => {
       const policy = policyOf(await createBucket("bucket-policy-statements", ARGS));
 
       assert.deepEqual(
@@ -343,6 +343,14 @@ describe("S3 버킷 컴포넌트", () => {
 
       assert.deepEqual(statement(policy, "DenyInsecureTransport").Condition, {
         Bool: { "aws:SecureTransport": "false" },
+      });
+    });
+
+    it("TLS 1.2 미만 요청을 거부한다.", async () => {
+      const policy = policyOf(await createBucket("bucket-policy-tls", ARGS));
+
+      assert.deepEqual(statement(policy, "DenyOutdatedTls").Condition, {
+        NumericLessThan: { "s3:TlsVersion": 1.2 },
       });
     });
 

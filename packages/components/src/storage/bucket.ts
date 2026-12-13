@@ -7,11 +7,15 @@ const OBJECT_OWNERSHIP = "BucketOwnerEnforced";
 const VERSIONING_STATUS = { enabled: "Enabled", suspended: "Suspended" } as const;
 const POLICY_VERSION = "2012-10-17";
 const DENY_INSECURE_TRANSPORT = "DenyInsecureTransport";
+const DENY_OUTDATED_TLS = "DenyOutdatedTls";
+const MIN_TLS_VERSION = 1.2;
 const LIFECYCLE_RULE_ID = "noncurrent-versions";
 const LIFECYCLE_RULE_STATUS = "Enabled";
 const ABORT_INCOMPLETE_UPLOAD_DAYS = 7;
 
-export type BucketPolicyCondition = { Bool: { "aws:SecureTransport": "false" } };
+export type BucketPolicyCondition =
+  | { Bool: { "aws:SecureTransport": "false" } }
+  | { NumericLessThan: { "s3:TlsVersion": number } };
 
 export interface BucketPolicyStatement {
   Sid: string;
@@ -43,6 +47,9 @@ export function bucketPolicyDocument(bucketArn: string): string {
     Version: POLICY_VERSION,
     Statement: [
       denyStatement(DENY_INSECURE_TRANSPORT, bucketArn, { Bool: { "aws:SecureTransport": "false" } }),
+      denyStatement(DENY_OUTDATED_TLS, bucketArn, {
+        NumericLessThan: { "s3:TlsVersion": MIN_TLS_VERSION },
+      }),
     ],
   };
   return JSON.stringify(document);
