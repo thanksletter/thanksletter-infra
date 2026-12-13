@@ -131,6 +131,13 @@ config:
         time_zone: Asia/Seoul
         max_connections: "200"
         require_secure_transport: "ON"
+        slow_query_log: "1"
+        long_query_time: "1"
+        log_output: FILE
+      logExports:
+        - error
+        - slowquery
+      logRetentionDays: 7
       protect: true
   thanksletter:databaseSecrets:
     secure: v1:iwBR60J9ScYHAmIz:WHyg8cuJugvafZfE2Wh6GrP0vq4PtVI+H0OxKG0TBXSzLhBbCQrNLQL1USEHe4LoS4yn50CrT1ygXfQlLR53Sy53JDelYXJgLmDW5KoO0PyYsYMJ/qyCF0aXqgYus2hXUZq83RLa7J3wxEwwKskKw76IfCWKxqfn8MIiF8krFV7dWftNe6iepF2bCr+p

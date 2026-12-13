@@ -7,6 +7,11 @@ const ENGINE = "mysql";
 const STORAGE_TYPE = "gp3";
 const TCP_PROTOCOL = "tcp";
 const FINAL_SNAPSHOT_SUFFIX = "-final";
+const LOG_GROUP_PREFIX = "/aws/rds/instance/";
+
+export function databaseLogGroupName(identifier: string, logExport: string): string {
+  return `${LOG_GROUP_PREFIX}${identifier}/${logExport}`;
+}
 
 export function parameterGroupName(identifier: string, family: string): string {
   return `${identifier}-${family.replace(".", "-")}`;
@@ -28,6 +33,7 @@ export class Database extends pulumi.ComponentResource {
 
   readonly subnetGroup: aws.rds.SubnetGroup;
   readonly parameterGroup: aws.rds.ParameterGroup;
+  readonly logGroups: aws.cloudwatch.LogGroup[];
   readonly securityGroup: aws.ec2.SecurityGroup;
   readonly ingressRules: aws.vpc.SecurityGroupIngressRule[];
   readonly instance: aws.rds.Instance;
@@ -58,6 +64,19 @@ export class Database extends pulumi.ComponentResource {
         tags: { Name: args.identifier },
       },
       child,
+    );
+
+    this.logGroups = args.logExports.map(
+      (logExport) =>
+        new aws.cloudwatch.LogGroup(
+          `${name}-logs-${logExport}`,
+          {
+            name: databaseLogGroupName(args.identifier, logExport),
+            retentionInDays: args.logRetentionDays,
+            tags: { Name: args.identifier },
+          },
+          { parent: this, protect: args.protect },
+        ),
     );
 
     this.securityGroup = new aws.ec2.SecurityGroup(
@@ -104,6 +123,7 @@ export class Database extends pulumi.ComponentResource {
         publiclyAccessible: false,
         multiAz: false,
         backupRetentionPeriod: args.backupRetentionDays,
+        enabledCloudwatchLogsExports: args.logExports,
         backupWindow: args.backupWindow,
         maintenanceWindow: args.maintenanceWindow,
         autoMinorVersionUpgrade: true,
@@ -113,7 +133,7 @@ export class Database extends pulumi.ComponentResource {
         finalSnapshotIdentifier: `${args.identifier}${FINAL_SNAPSHOT_SUFFIX}`,
         tags: { Name: args.identifier },
       },
-      { parent: this, protect: args.protect },
+      { parent: this, protect: args.protect, dependsOn: this.logGroups },
     );
 
     this.endpoint = this.instance.address;

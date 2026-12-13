@@ -14,7 +14,7 @@ const CONTAINER_PORT = { min: 1, max: 65535, fallback: 1 };
 const DESIRED_COUNT = { min: 0, max: 10, fallback: 1 };
 const LISTENER_PRIORITY = { min: 1, max: 50000, fallback: 1 };
 const DEFAULT_LOG_RETENTION_DAYS = 7;
-const LOG_RETENTION_DAYS = [
+export const LOG_RETENTION_DAYS = [
   1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653,
 ];
 const FARGATE_MEMORY: ReadonlyMap<number, readonly number[]> = new Map([

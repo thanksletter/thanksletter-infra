@@ -6,6 +6,8 @@ export interface DatabaseSpec {
   subnetGroup: string;
   backupRetentionDays: number;
   parameters: Record<string, string>;
+  logExports: string[];
+  logRetentionDays: number;
   clients: string[];
   protect: boolean;
 }
