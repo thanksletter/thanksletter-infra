@@ -1,32 +1,38 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { NetworkSpec } from "../network";
+import type { LoadBalancerSpec } from "./spec";
 import { parseLoadBalancerSpec, validateLoadBalancerSpec } from "./validate";
 
 const NETWORK: NetworkSpec = {
   vpcCidr: "10.0.0.0/16",
   natGateways: "single",
+  natGatewayAz: "ap-northeast-2a",
+  protect: false,
   subnetGroups: [
     {
       name: "public",
       egress: "internet",
+      mapPublicIpOnLaunch: false,
       subnets: [
-        { az: "ap-northeast-2a", cidr: "10.0.1.0/24" },
-        { az: "ap-northeast-2c", cidr: "10.0.3.0/24" },
+        { az: "ap-northeast-2a", cidr: "10.0.1.0/24", name: null },
+        { az: "ap-northeast-2c", cidr: "10.0.3.0/24", name: null },
       ],
     },
     {
       name: "app",
       egress: "nat",
+      mapPublicIpOnLaunch: false,
       subnets: [
-        { az: "ap-northeast-2a", cidr: "10.0.11.0/24" },
-        { az: "ap-northeast-2c", cidr: "10.0.12.0/24" },
+        { az: "ap-northeast-2a", cidr: "10.0.11.0/24", name: null },
+        { az: "ap-northeast-2c", cidr: "10.0.12.0/24", name: null },
       ],
     },
     {
       name: "edge",
       egress: "internet",
-      subnets: [{ az: "ap-northeast-2a", cidr: "10.0.5.0/24" }],
+      mapPublicIpOnLaunch: false,
+      subnets: [{ az: "ap-northeast-2a", cidr: "10.0.5.0/24", name: null }],
     },
   ],
 };
@@ -38,8 +44,12 @@ describe("로드 밸런서 설정 검사", () => {
     assert.deepEqual(spec, { subnetGroup: "public", idleTimeout: 120, protect: true });
   });
 
-  it("선택 설정을 적지 않으면 서브넷 그룹만 둔다.", () => {
-    assert.deepEqual(parseLoadBalancerSpec({ subnetGroup: "public" }), { subnetGroup: "public" });
+  it("선택 설정을 적지 않으면 유휴 시간 60초, 삭제 보호 끔으로 둔다.", () => {
+    assert.deepEqual(parseLoadBalancerSpec({ subnetGroup: "public" }), {
+      subnetGroup: "public",
+      idleTimeout: 60,
+      protect: false,
+    });
   });
 
   it("서브넷 그룹이 없으면 오류가 발생한다.", () => {
@@ -71,22 +81,24 @@ describe("로드 밸런서 설정 검사", () => {
 });
 
 describe("로드 밸런서와 네트워크 검사", () => {
+  const spec = (subnetGroup: string): LoadBalancerSpec => ({ subnetGroup, idleTimeout: 60, protect: false });
+
   it("인터넷으로 나가는 두 AZ 서브넷 그룹이면 통과한다.", () => {
-    assert.doesNotThrow(() => validateLoadBalancerSpec({ subnetGroup: "public" }, NETWORK));
+    assert.doesNotThrow(() => validateLoadBalancerSpec(spec("public"), NETWORK));
   });
 
   it("없는 서브넷 그룹이면 오류가 발생한다.", () => {
     assert.throws(
-      () => validateLoadBalancerSpec({ subnetGroup: "missing" }, NETWORK),
+      () => validateLoadBalancerSpec(spec("missing"), NETWORK),
       /missing 서브넷 그룹이 없습니다/,
     );
   });
 
   it("NAT 로 나가는 서브넷 그룹이면 오류가 발생한다.", () => {
-    assert.throws(() => validateLoadBalancerSpec({ subnetGroup: "app" }, NETWORK), /internet/);
+    assert.throws(() => validateLoadBalancerSpec(spec("app"), NETWORK), /internet/);
   });
 
   it("AZ 가 하나뿐인 서브넷 그룹이면 오류가 발생한다.", () => {
-    assert.throws(() => validateLoadBalancerSpec({ subnetGroup: "edge" }, NETWORK), /AZ/);
+    assert.throws(() => validateLoadBalancerSpec(spec("edge"), NETWORK), /AZ/);
   });
 });

@@ -26,6 +26,8 @@ interface Created {
 
 const ARGS: LoadBalancerArgs = {
   subnetGroup: "public",
+  idleTimeout: 60,
+  protect: false,
   vpcId: "vpc-123",
   vpcCidr: "10.0.0.0/16",
   subnetIds: ["subnet-a", "subnet-c"],
@@ -129,11 +131,6 @@ describe("로드 밸런서 컴포넌트", () => {
     assert.equal(alb.dropInvalidHeaderFields, true);
   });
 
-  it("유휴 시간을 적지 않으면 60초로 둔다.", async () => {
-    const { created } = await createLoadBalancer("default-idle", ARGS);
-
-    assert.equal(created.loadBalancers[0].idleTimeout, 60);
-  });
 
   it("삭제 보호를 켜면 ALB 삭제 방지도 켠다.", async () => {
     const { created } = await createLoadBalancer("protect-on", { ...ARGS, protect: true });
@@ -141,7 +138,7 @@ describe("로드 밸런서 컴포넌트", () => {
     assert.equal(created.loadBalancers[0].enableDeletionProtection, true);
   });
 
-  it("삭제 보호를 적지 않으면 ALB 삭제 방지를 끈다.", async () => {
+  it("삭제 보호를 끄면 ALB 삭제 방지도 끈다.", async () => {
     const { created } = await createLoadBalancer("protect-off", ARGS);
 
     assert.equal(created.loadBalancers[0].enableDeletionProtection, false);

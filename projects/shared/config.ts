@@ -17,12 +17,12 @@ export interface SharedConfig {
 
 export function loadSharedConfig(): SharedConfig {
   const config = new pulumi.Config();
-  const network = parseNetworkSpec(config.requireObject<unknown>("network"));
-  const loadBalancer = parseLoadBalancerSpec(config.requireObject<unknown>("loadBalancer"));
+  const network = parseNetworkSpec(config.requireObject("network"));
+  const loadBalancer = parseLoadBalancerSpec(config.requireObject("loadBalancer"));
   validateLoadBalancerSpec(loadBalancer, network);
   return {
     network,
-    certificate: parseCertificateSpec(config.requireObject<unknown>("certificate")),
+    certificate: parseCertificateSpec(config.requireObject("certificate")),
     loadBalancer,
   };
 }

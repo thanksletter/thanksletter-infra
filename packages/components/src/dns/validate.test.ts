@@ -40,6 +40,13 @@ describe("DNS 설정 검사", () => {
     );
   });
 
+  it("빈 칸이 있는 레코드 목록이면 설정 오류가 발생한다.", () => {
+    assert.throws(
+      () => parseDnsSpec({ zoneName: "thanksletter.com", records: new Array(1) }),
+      /dns\.records\[0\]/,
+    );
+  });
+
   it("레코드 목록이 비어 있으면 오류가 발생한다.", () => {
     assert.throws(() => parseDnsSpec({ zoneName: "thanksletter.com", records: [] }), /dns\.records/);
   });

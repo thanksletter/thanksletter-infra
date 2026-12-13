@@ -31,7 +31,7 @@ export class Network extends pulumi.ComponentResource {
     const plan = planNetwork(name, spec);
     super(Network.TYPE, name, {}, opts);
     const child = { parent: this };
-    const protectedChild = { parent: this, protect: spec.protect ?? false };
+    const protectedChild = { parent: this, protect: spec.protect };
 
     const vpc = createVpc(plan.vpcName, { cidr: spec.vpcCidr }, protectedChild);
     manageMainRouteTable(

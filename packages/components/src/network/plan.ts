@@ -22,7 +22,7 @@ export type DefaultRoutePlan =
 export interface RouteTablePlan {
   name: string;
   subnets: SubnetPlan[];
-  defaultRoute?: DefaultRoutePlan;
+  defaultRoute: DefaultRoutePlan | null;
 }
 
 export interface NetworkPlan {
@@ -90,15 +90,15 @@ function planDefaultRoute(
   group: SubnetGroupSpec,
   az: string,
   routeName: string,
-): DefaultRoutePlan | undefined {
+): DefaultRoutePlan | null {
   if (group.egress === "none") {
-    return undefined;
+    return null;
   }
   if (group.egress === "internet") {
     return { name: routeName, target: "internet" };
   }
   const natAz = spec.natGateways === "perAz" ? az : spec.natGatewayAz;
-  if (natAz === undefined) {
+  if (natAz === null) {
     throw new Error(`${group.name}의 ${az} 라우트 테이블이 사용할 NAT Gateway가 없습니다`);
   }
   return { name: routeName, target: "nat", natAz };

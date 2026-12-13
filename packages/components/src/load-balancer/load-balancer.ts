@@ -15,7 +15,6 @@ const REDIRECT_STATUS = "HTTP_301";
 const NOT_FOUND_STATUS = "404";
 const NOT_FOUND_BODY = "Not Found";
 const TEXT_CONTENT_TYPE = "text/plain";
-const DEFAULT_IDLE_TIMEOUT = 60;
 const REDIRECT_ACTION = "redirect";
 const FIXED_RESPONSE_ACTION = "fixed-response";
 
@@ -38,7 +37,7 @@ export class LoadBalancer extends pulumi.ComponentResource {
   constructor(name: string, args: LoadBalancerArgs, opts?: pulumi.ComponentResourceOptions) {
     super(LoadBalancer.TYPE, name, {}, opts);
     const child = { parent: this };
-    const protectedChild = { parent: this, protect: args.protect ?? false };
+    const protectedChild = { parent: this, protect: args.protect };
 
     const securityGroup = new aws.ec2.SecurityGroup(
       `${name}-sg`,
@@ -79,9 +78,9 @@ export class LoadBalancer extends pulumi.ComponentResource {
         loadBalancerType: LOAD_BALANCER_TYPE,
         securityGroups: [securityGroup.id],
         subnets: args.subnetIds,
-        idleTimeout: args.idleTimeout ?? DEFAULT_IDLE_TIMEOUT,
+        idleTimeout: args.idleTimeout,
         dropInvalidHeaderFields: true,
-        enableDeletionProtection: args.protect ?? false,
+        enableDeletionProtection: args.protect,
         tags: { Name: `${name}-alb` },
       },
       protectedChild,
