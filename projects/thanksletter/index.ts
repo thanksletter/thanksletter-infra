@@ -7,6 +7,7 @@ import {
   Cluster,
   Distribution,
   distributionAliases,
+  distributionRedirects,
   type DistributionSecretsSpec,
   type ContainerPortsSpec,
   Database,
@@ -121,6 +122,7 @@ const distributions = new Map(
         ...spec,
         zoneName: config.certificate.zoneName,
         aliases: distributionAliases(config.environments, key),
+        redirects: distributionRedirects(config.environments, key),
         certificateArn: edgeCertificate.certificateArn,
         loadBalancerDnsName: loadBalancer.dnsName,
         loadBalancerZoneId: loadBalancer.zoneId,
@@ -243,11 +245,12 @@ const environmentRecords = [...config.environments].flatMap(([env, spec]) => {
       : requireDistribution(spec.dns.distribution);
   const records = new AliasRecords(envName(env, "dns"), {
     zoneName: spec.dns.zoneName,
-    records: spec.dns.records,
+    records: [...spec.dns.records, ...spec.dns.redirects],
     target:
       target instanceof Distribution
         ? { dnsName: target.domainName, zoneId: target.hostedZoneId }
         : { dnsName: target.dnsName, zoneId: target.zoneId },
+    ipv6: target instanceof Distribution,
   });
   return [[env, records.fqdns] as const];
 });

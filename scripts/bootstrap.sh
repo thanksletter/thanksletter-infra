@@ -27,6 +27,9 @@ aws sts get-caller-identity >/dev/null ||
   fail "AWS 자격 증명이 올바르지 않습니다."
 
 if [ -z "${PULUMI_CONFIG_PASSPHRASE:-}" ]; then
+  if grep -qs '^encryptionsalt:' "$ROOT"/projects/*/Pulumi.*.yaml; then
+    fail "스택 설정이 기존 암호 문구로 암호화되어 있습니다. .env에 기존 PULUMI_CONFIG_PASSPHRASE 값을 지정해 주세요."
+  fi
   PULUMI_CONFIG_PASSPHRASE="$(openssl rand -base64 32)"
   if grep -q '^PULUMI_CONFIG_PASSPHRASE=' "$ENV_FILE"; then
     tmp="$(mktemp)"
@@ -34,6 +37,7 @@ if [ -z "${PULUMI_CONFIG_PASSPHRASE:-}" ]; then
     mv "$tmp" "$ENV_FILE"
   fi
   echo "PULUMI_CONFIG_PASSPHRASE=$PULUMI_CONFIG_PASSPHRASE" >>"$ENV_FILE"
+  chmod 600 "$ENV_FILE"
   echo "PULUMI_CONFIG_PASSPHRASE를 생성하여 .env에 저장했습니다. 별도로 안전하게 보관해 주세요."
 fi
 export PULUMI_CONFIG_PASSPHRASE
