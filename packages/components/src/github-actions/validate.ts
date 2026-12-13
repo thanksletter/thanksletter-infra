@@ -5,7 +5,7 @@ import { ConfigErrors, FieldReader, isFields, readNamedEntries } from "../valida
 import type { EcsDeploySpec, GithubActionsRoleSpec, GithubActionsRolesSpec } from "./spec";
 
 const ERROR_TITLE = "GitHub Actions 역할 설정이 올바르지 않습니다";
-const REPOSITORY_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+const REPOSITORY_PATTERN = /^[A-Za-z0-9_.-]+@[0-9]+\/[A-Za-z0-9_.-]+@[0-9]+$/;
 const BRANCH_PATTERN = /^[A-Za-z0-9._\/-]+$/;
 const MANAGED_POLICY_PATTERN = /^[A-Za-z0-9+=,.@_-]+$/;
 const ENVIRONMENT_PATTERN = /^[A-Za-z0-9._-]+$/;
@@ -45,7 +45,10 @@ function parseEcsDeploy(value: unknown, path: string, errors: ConfigErrors): Ecs
     return null;
   }
   const services: Record<string, Env[]> = {};
-  for (const [service, envs] of readNamedEntries(value[ECS_DEPLOY_KEY.services], reader.at(ECS_DEPLOY_KEY.services), errors)) {
+  const serviceEntries = reader.has(ECS_DEPLOY_KEY.services)
+    ? readNamedEntries(value[ECS_DEPLOY_KEY.services], reader.at(ECS_DEPLOY_KEY.services), errors)
+    : [];
+  for (const [service, envs] of serviceEntries) {
     const at = `${reader.at(ECS_DEPLOY_KEY.services)}.${service}`;
     if (!Array.isArray(envs) || envs.length < MIN_ECS_DEPLOY_ITEMS) {
       errors.add(`${at}: 환경이 ${MIN_ECS_DEPLOY_ITEMS}개 이상인 목록을 지정해야 합니다.`);
@@ -76,7 +79,7 @@ export function parseGithubActionsRolesSpec(value: unknown, path = "githubAction
     }
     const repository = reader.string(ROLE_KEY.repository);
     if (repository !== "" && !REPOSITORY_PATTERN.test(repository)) {
-      errors.add(`${reader.at(ROLE_KEY.repository)}: 소유자/저장소 형식으로 지정해야 합니다.`);
+      errors.add(`${reader.at(ROLE_KEY.repository)}: 소유자@소유자ID/저장소@저장소ID 형식으로 지정해야 합니다.`);
     }
     const branches = reader.stringList(ROLE_KEY.branches, OPTIONAL_LIST);
     checkEach(branches, BRANCH_PATTERN, reader.at(ROLE_KEY.branches), "브랜치", errors);

@@ -24,8 +24,12 @@ interface Created {
   listeners: Inputs[];
 }
 
+const GET_PREFIX_LIST_TOKEN = "aws:ec2/getManagedPrefixList:getManagedPrefixList";
+const CLOUDFRONT_PREFIX_LIST_ID = "pl-cloudfront";
+
 const ARGS: LoadBalancerArgs = {
   scheme: "internet-facing",
+  ingress: "internet",
   subnetGroup: "public",
   idleTimeout: 60,
   protect: false,
@@ -83,7 +87,10 @@ async function createLoadBalancer(
         }
       },
       call(call) {
-        throw new Error(`예상하지 않은 조회가 실행되었습니다: ${call.token}`);
+        if (call.token !== GET_PREFIX_LIST_TOKEN) {
+          throw new Error(`예상하지 않은 조회가 실행되었습니다: ${call.token}`);
+        }
+        return { id: CLOUDFRONT_PREFIX_LIST_ID, name: call.inputs.name };
       },
     },
     "thanksletter",
@@ -196,5 +203,25 @@ describe("로드 밸런서 컴포넌트", () => {
     assert.equal(outputs.dnsName, "lb.ap-northeast-2.elb.amazonaws.com");
     assert.equal(outputs.zoneId, "ZWKZPGTI48KDX");
     assert.equal(outputs.securityGroupId, SECURITY_GROUP_ID);
+  });
+
+  describe("CloudFront만 접속하도록 지정하면", () => {
+    it("443 포트 수신 규칙 하나만 생성한다.", async () => {
+      const { created } = await createLoadBalancer("cloudfront-rules", { ...ARGS, ingress: "cloudfront" });
+
+      assert.equal(created.ingressRules.length, 1);
+    });
+
+    it("CloudFront 원본용 IP 목록에서 오는 요청만 허용한다.", async () => {
+      const { created } = await createLoadBalancer("cloudfront-source", { ...ARGS, ingress: "cloudfront" });
+
+      assert.deepEqual(created.ingressRules[0], {
+        securityGroupId: SECURITY_GROUP_ID,
+        ipProtocol: "tcp",
+        fromPort: 443,
+        toPort: 443,
+        prefixListId: CLOUDFRONT_PREFIX_LIST_ID,
+      });
+    });
   });
 });

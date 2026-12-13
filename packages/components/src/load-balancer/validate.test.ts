@@ -45,8 +45,8 @@ describe("로드 밸런서 설정 검증", () => {
     });
 
     assert.deepEqual(specs, {
-      public: { scheme: "internet-facing", subnetGroup: "public", idleTimeout: 120, protect: true },
-      "internal-api": { scheme: "internal", subnetGroup: "app", idleTimeout: 60, protect: false },
+      public: { scheme: "internet-facing", ingress: "internet", subnetGroup: "public", idleTimeout: 120, protect: true },
+      "internal-api": { scheme: "internal", ingress: "internet", subnetGroup: "app", idleTimeout: 60, protect: false },
     });
   });
 
@@ -108,9 +108,40 @@ describe("로드 밸런서 설정 검증", () => {
   });
 });
 
+describe("로드 밸런서 수신 설정", () => {
+  describe("수신 설정을 지정하지 않으면", () => {
+    it("인터넷 전체에서 수신한다.", () => {
+      const specs = parseLoadBalancersSpec({ public: { scheme: "internet-facing", subnetGroup: "public" } });
+
+      assert.equal(specs.public.ingress, "internet");
+    });
+  });
+
+  describe("지원하지 않는 수신 설정을 지정하면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => parseLoadBalancersSpec({ public: { scheme: "internet-facing", subnetGroup: "public", ingress: "vpn" } }),
+        /loadBalancers\.public\.ingress: internet, cloudfront 중 하나/,
+      );
+    });
+  });
+
+  describe("내부용 로드 밸런서에 CloudFront 수신을 지정하면", () => {
+    it("오류가 발생한다.", () => {
+      const specs = parseLoadBalancersSpec({ api: { scheme: "internal", subnetGroup: "app", ingress: "cloudfront" } });
+
+      assert.throws(
+        () => validateLoadBalancersSpec(specs, NETWORK),
+        /loadBalancers\.api\.ingress: cloudfront 는 internet-facing 로드 밸런서에만 지정할 수 있습니다/,
+      );
+    });
+  });
+});
+
 describe("로드 밸런서와 네트워크 검증", () => {
   const spec = (scheme: LoadBalancerScheme, subnetGroup: string): LoadBalancerSpec => ({
     scheme,
+    ingress: "internet",
     subnetGroup,
     idleTimeout: 60,
     protect: false,

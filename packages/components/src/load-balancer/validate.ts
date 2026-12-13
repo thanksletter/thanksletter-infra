@@ -1,16 +1,19 @@
 import type { NetworkSpec } from "../network";
 import { ConfigErrors, FieldReader, readNamedEntries } from "../validation";
-import { LOAD_BALANCER_SCHEMES, type LoadBalancerSpec, type LoadBalancersSpec } from "./spec";
+import { LOAD_BALANCER_INGRESSES, LOAD_BALANCER_SCHEMES, type LoadBalancerSpec, type LoadBalancersSpec } from "./spec";
 
 const ERROR_TITLE = "로드 밸런서 설정이 올바르지 않습니다";
 const IDLE_TIMEOUT = { min: 1, max: 4000, fallback: 60 };
 const DEFAULT_PROTECT = false;
+const DEFAULT_INGRESS = "internet";
 const INTERNET_FACING = "internet-facing";
 const INTERNET_EGRESS = "internet";
+const CLOUDFRONT_INGRESS = "cloudfront";
 const MIN_AZ_COUNT = 2;
 
 const LOAD_BALANCER_KEY = {
   scheme: "scheme",
+  ingress: "ingress",
   subnetGroup: "subnetGroup",
   idleTimeout: "idleTimeout",
   protect: "protect",
@@ -27,6 +30,9 @@ export function parseLoadBalancersSpec(value: unknown, path = "loadBalancers"): 
     }
     specs[name] = {
       scheme: reader.oneOf(LOAD_BALANCER_KEY.scheme, LOAD_BALANCER_SCHEMES),
+      ingress: reader.has(LOAD_BALANCER_KEY.ingress)
+        ? reader.oneOf(LOAD_BALANCER_KEY.ingress, LOAD_BALANCER_INGRESSES)
+        : DEFAULT_INGRESS,
       subnetGroup: reader.string(LOAD_BALANCER_KEY.subnetGroup),
       idleTimeout: reader.integer(LOAD_BALANCER_KEY.idleTimeout, IDLE_TIMEOUT),
       protect: reader.boolean(LOAD_BALANCER_KEY.protect, DEFAULT_PROTECT),
@@ -48,6 +54,9 @@ export function validateLoadBalancersSpec(
     if (group === undefined) {
       errors.add(`${at}: ${spec.subnetGroup} 서브넷 그룹이 없습니다.`);
       continue;
+    }
+    if (spec.ingress === CLOUDFRONT_INGRESS && spec.scheme !== INTERNET_FACING) {
+      errors.add(`${path}.${name}.${LOAD_BALANCER_KEY.ingress}: ${CLOUDFRONT_INGRESS} 는 ${INTERNET_FACING} 로드 밸런서에만 지정할 수 있습니다.`);
     }
     if (spec.scheme === INTERNET_FACING && group.egress !== INTERNET_EGRESS) {
       errors.add(`${at}: ${INTERNET_FACING} 로드 밸런서는 egress가 ${INTERNET_EGRESS}인 서브넷 그룹에만 배치할 수 있습니다.`);

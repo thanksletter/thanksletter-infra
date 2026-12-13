@@ -5,7 +5,12 @@ import {
   Bucket,
   Certificate,
   Cluster,
+  Distribution,
+  distributionAliases,
+  type DistributionSecretsSpec,
   type ContainerPortsSpec,
+  Database,
+  type DatabaseSecretsSpec,
   type EcsDeploySpec,
   type EcsDeployTargets,
   type Env,
@@ -13,6 +18,8 @@ import {
   FargateService,
   GithubActionsRole,
   GithubOidcProvider,
+  ORIGIN_VERIFY_HEADER,
+  type OriginVerify,
   LoadBalancer,
   Network,
   Repository,
@@ -20,10 +27,21 @@ import {
 } from "@thanksletter/components";
 import { loadThanksletterConfig } from "./config";
 
+const EDGE_REGION = "us-east-1";
+
 const config = loadThanksletterConfig();
 
 const network = new Network(resourceName("network"), config.network);
-const certificate = new Certificate(resourceName("certificate"), config.certificate);
+const certificate = new Certificate(resourceName("certificate"), {
+  ...config.certificate,
+  createValidationRecords: true,
+});
+const edgeProvider = new aws.Provider(resourceName("us-east-1"), { region: EDGE_REGION });
+const edgeCertificate = new Certificate(
+  resourceName("edge-certificate"),
+  { ...config.certificate, createValidationRecords: false },
+  { providers: { aws: edgeProvider }, dependsOn: [certificate] },
+);
 const loadBalancers = new Map(
   Object.entries(config.loadBalancers).map(([key, spec]) => [
     key,
@@ -75,6 +93,53 @@ function requireContainerPort(ports: ContainerPortsSpec, key: string, env: Env):
   return port;
 }
 
+function requireDistributionSecret(secrets: DistributionSecretsSpec, key: string): DistributionSecretsSpec[string] {
+  const secret = secrets[key];
+  if (secret === undefined) {
+    throw new Error(`${key} 배포의 비밀 설정이 없습니다.`);
+  }
+  return secret;
+}
+
+function originVerify(env: Env, loadBalancer: string): OriginVerify | null {
+  const key = config.environments.get(env)?.dns?.distribution ?? null;
+  if (key === null || config.distributions[key]?.loadBalancer !== loadBalancer) {
+    return null;
+  }
+  return {
+    header: ORIGIN_VERIFY_HEADER,
+    token: config.distributionSecrets.apply((secrets) => requireDistributionSecret(secrets, key).originVerifyToken),
+  };
+}
+
+const distributions = new Map(
+  Object.entries(config.distributions).map(([key, spec]) => {
+    const loadBalancer = requireLoadBalancer(spec.loadBalancer);
+    return [
+      key,
+      new Distribution(resourceName(`cdn-${key}`), {
+        ...spec,
+        zoneName: config.certificate.zoneName,
+        aliases: distributionAliases(config.environments, key),
+        certificateArn: edgeCertificate.certificateArn,
+        loadBalancerDnsName: loadBalancer.dnsName,
+        loadBalancerZoneId: loadBalancer.zoneId,
+        originVerifyToken: config.distributionSecrets.apply(
+          (secrets) => requireDistributionSecret(secrets, key).originVerifyToken,
+        ),
+      }),
+    ] as const;
+  }),
+);
+
+function requireDistribution(key: string): Distribution {
+  const distribution = distributions.get(key);
+  if (distribution === undefined) {
+    throw new Error(`${key} 배포가 없습니다.`);
+  }
+  return distribution;
+}
+
 const cluster = new Cluster(resourceName("cluster"), {
   clusterName: resourceName("cluster"),
   containerInsights: false,
@@ -98,6 +163,7 @@ const services = new Map(Object.entries(config.services).flatMap(([key, spec]) =
       repositoryUrl: repository.repositoryUrl,
       initialImageTag: `${env}-initial`,
       containerPort: config.containerPorts.apply((ports) => requireContainerPort(ports, key, env)),
+      originVerify: originVerify(env, spec.loadBalancer),
     });
     return [envName(env, key), service] as const;
   });
@@ -122,7 +188,35 @@ function ecsDeployTargets(spec: EcsDeploySpec | null): EcsDeployTargets | null {
     executionRoleArns: targets.map((service) => service.executionRoleArn),
   };
 }
+function requireDatabaseSecret(secrets: DatabaseSecretsSpec, key: string): DatabaseSecretsSpec[string] {
+  const secret = secrets[key];
+  if (secret === undefined) {
+    throw new Error(`${key} 데이터베이스의 비밀 설정이 없습니다.`);
+  }
+  return secret;
+}
 
+const databases = new Map(
+  Object.entries(config.databases).map(([key, spec]) => {
+    const secret = config.databaseSecrets.apply((secrets) => requireDatabaseSecret(secrets, key));
+    return [
+      key,
+      new Database(resourceName(`db-${key}`), {
+        ...spec,
+        identifier: resourceName(key),
+        vpcId: network.vpcId,
+        subnetIds: Object.values(network.subnetIds[spec.subnetGroup]),
+        clientSecurityGroupIds: spec.clients.flatMap((client) =>
+          [...config.services[client].environments.keys()].map((env) => requireService(client, env).securityGroupId),
+        ),
+        port: secret.port,
+        masterUsername: secret.masterUsername,
+        backupWindow: secret.backupWindow,
+        maintenanceWindow: secret.maintenanceWindow,
+      }),
+    ] as const;
+  }),
+);
 
 const githubOidcProvider = new GithubOidcProvider(resourceName("github-oidc"), {
   protect: Object.values(config.githubActionsRoles).some((spec) => spec.protect),
@@ -143,11 +237,17 @@ const environmentRecords = [...config.environments].flatMap(([env, spec]) => {
   if (spec.dns === null) {
     return [];
   }
-  const target = requireLoadBalancer(spec.dns.loadBalancer);
+  const target =
+    spec.dns.distribution === null
+      ? requireLoadBalancer(spec.dns.loadBalancer)
+      : requireDistribution(spec.dns.distribution);
   const records = new AliasRecords(envName(env, "dns"), {
     zoneName: spec.dns.zoneName,
     records: spec.dns.records,
-    target: { dnsName: target.dnsName, zoneId: target.zoneId },
+    target:
+      target instanceof Distribution
+        ? { dnsName: target.domainName, zoneId: target.hostedZoneId }
+        : { dnsName: target.dnsName, zoneId: target.zoneId },
   });
   return [[env, records.fqdns] as const];
 });
@@ -169,7 +269,16 @@ export const githubActionsRoleArns = pulumi.secret(
   Object.fromEntries([...githubActionsRoles].map(([key, role]) => [key, role.arn])),
 );
 export const domains = Object.fromEntries(environmentRecords);
+export const distributionDomainNames = Object.fromEntries(
+  [...distributions].map(([key, distribution]) => [key, distribution.domainName]),
+);
 export const clusterName = cluster.clusterName;
+export const databaseEndpoints = pulumi.secret(
+  Object.fromEntries([...databases].map(([key, database]) => [key, database.endpoint])),
+);
+export const databaseSecretArns = pulumi.secret(
+  Object.fromEntries([...databases].map(([key, database]) => [key, database.masterUserSecretArn])),
+);
 export const serviceTaskFamilies = Object.fromEntries(
   [...services].map(([name, service]) => [name, service.taskDefinitionFamily]),
 );

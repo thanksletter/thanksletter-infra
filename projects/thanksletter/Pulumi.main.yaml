@@ -31,6 +31,13 @@ config:
             cidr: 10.0.21.0/24
           - az: ap-northeast-2c
             cidr: 10.0.22.0/24
+      - name: db
+        egress: none
+        subnets:
+          - az: ap-northeast-2a
+            cidr: 10.0.31.0/24
+          - az: ap-northeast-2c
+            cidr: 10.0.32.0/24
   thanksletter:certificate:
     zoneName: thanksletter.com
     domainName: thanksletter.com
@@ -40,11 +47,42 @@ config:
   thanksletter:loadBalancers:
     public:
       scheme: internet-facing
+      ingress: cloudfront
       subnetGroup: public
       idleTimeout: 120
       protect: false
+  thanksletter:distributions:
+    web-dev:
+      loadBalancer: public
+      originDomain: origin-dev.thanksletter.com
+      priceClass: PriceClass_200
+      protect: false
+      cachedPaths:
+        - /_next/static/*
+        - /images/*
+    web-prod:
+      loadBalancer: public
+      originDomain: origin.thanksletter.com
+      priceClass: PriceClass_200
+      protect: false
+      cachedPaths:
+        - /_next/static/*
+        - /images/*
   thanksletter:repositories:
     web:
+      imageTagMutability: IMMUTABLE
+      scanOnPush: true
+      lifecycleRules:
+        - tagPrefixes:
+            - prod-
+          keep: 30
+        - tagPrefixes:
+            - dev-
+          keep: 20
+        - tagStatus: untagged
+          expireDays: 7
+      protect: true
+    api:
       imageTagMutability: IMMUTABLE
       scanOnPush: true
       lifecycleRules:
@@ -65,9 +103,33 @@ config:
         keep: 10
       protect: true
       retainOnDelete: true
+    dev-note-photos:
+      versioning: false
+      cors:
+        allowedOrigins:
+          - https://dev.thanksletter.com
+        allowedMethods:
+          - GET
+          - PUT
+        allowedHeaders:
+          - Content-Type
+      protect: false
+      retainOnDelete: false
+    prod-note-photos:
+      versioning: false
+      cors:
+        allowedOrigins:
+          - https://thanksletter.com
+        allowedMethods:
+          - GET
+          - PUT
+        allowedHeaders:
+          - Content-Type
+      protect: true
+      retainOnDelete: true
   thanksletter:githubActionsRoles:
     deploy:
-      repository: thanksletter/thanksletter-infra
+      repository: thanksletter@358311221/thanksletter-infra@1462868869
       environments:
         - prod
       managedPolicies:
@@ -75,7 +137,7 @@ config:
       maxSessionHours: 1
       protect: true
     web-dev:
-      repository: thanksletter/thanksletter-web
+      repository: thanksletter@358311221/thanksletter-web@1462866819
       branches:
         - dev
       ecsDeploy:
@@ -84,6 +146,27 @@ config:
         services:
           web:
             - dev
+      maxSessionHours: 1
+      protect: true
+    web-prod:
+      repository: thanksletter@358311221/thanksletter-web@1462866819
+      environments:
+        - prod
+      ecsDeploy:
+        repositories:
+          - web
+        services:
+          web:
+            - prod
+      maxSessionHours: 1
+      protect: true
+    server-dev:
+      repository: thanksletter@358311221/thanksletter-server@1462865995
+      branches:
+        - dev
+      ecsDeploy:
+        repositories:
+          - api
       maxSessionHours: 1
       protect: true
   thanksletter:services:
@@ -101,13 +184,57 @@ config:
           hosts:
             - dev.thanksletter.com
           listenerPriority: 100
+        prod:
+          desiredCount: 0
+          hosts:
+            - thanksletter.com
+          listenerPriority: 200
   thanksletter:environments:
     dev:
       dns:
         zoneName: thanksletter.com
         loadBalancer: public
+        distribution: web-dev
         records:
           - dev.thanksletter.com
+    prod:
+      dns:
+        zoneName: thanksletter.com
+        loadBalancer: public
+        distribution: web-prod
+        records:
+          - thanksletter.com
   thanksletter:containerPorts:
-    secure: v1:CIPuHvsgqelfQF46:0216WpSb+KNR4PhQ3UO+WRbHt2Y2NjurPC35KJBB51Zknaat
+    secure: v1:eoo8J01hKp+hntCn:GWvw+hh6Vn4F65XgZnsxaQVpu23rPSbu0yIndV9czoFJmAMqBe/GHpAKCsIO9SCSjA==
+  thanksletter:databases:
+    main:
+      engineVersion: "8.4"
+      instanceClass: db.t4g.micro
+      allocatedStorage: 20
+      maxAllocatedStorage: 100
+      subnetGroup: db
+      backupRetentionDays: 7
+      parameters:
+        character_set_server: utf8mb4
+        collation_server: utf8mb4_unicode_ci
+        time_zone: Asia/Seoul
+        max_connections: "200"
+        require_secure_transport: "ON"
+        slow_query_log: "1"
+        long_query_time: "1"
+        log_output: FILE
+      logExports:
+        - error
+        - slowquery
+      logRetentionDays: 7
+      protect: true
+  thanksletter:databaseSecrets:
+    secure: v1:iwBR60J9ScYHAmIz:WHyg8cuJugvafZfE2Wh6GrP0vq4PtVI+H0OxKG0TBXSzLhBbCQrNLQL1USEHe4LoS4yn50CrT1ygXfQlLR53Sy53JDelYXJgLmDW5KoO0PyYsYMJ/qyCF0aXqgYus2hXUZq83RLa7J3wxEwwKskKw76IfCWKxqfn8MIiF8krFV7dWftNe6iepF2bCr+p
+  thanksletter:distributionSecrets:
+    web-dev:
+      originVerifyToken:
+        secure: v1:ak0xnuVWGUD8/RCC:DEW87f8069T0mx7CYLD/Pq37vtDtFEJy1kNVunHE8J4LDfucL3eiHxzVYiyJnz1gIhzVJLovnLHo5lNvXziMsw==
+    web-prod:
+      originVerifyToken:
+        secure: v1:tpCyNIBVO+M/ung6:81buyadiKqG57cbseL9xJt8JPQv6+pgWdDJuPtEvCRZS4hTd9uzIp8m3OO56wd/1o+EwA1q+BqGel/ynebf4CQ==
 encryptionsalt: v1:LYQQQIwtLUA=:v1:xNcqQciK/QR62BLc:68kDMeDEoaMJ7Nw4DlWon6IWDjlXOA==

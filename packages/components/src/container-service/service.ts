@@ -67,6 +67,11 @@ export function logGroupName(serviceName: string): string {
   return `${LOG_GROUP_PREFIX}${serviceName}`;
 }
 
+export interface OriginVerify {
+  header: string;
+  token: pulumi.Input<string>;
+}
+
 export interface FargateServiceArgs
   extends Omit<ServiceSpec, "repository" | "loadBalancer" | "subnetGroup" | "environments">,
     ServiceEnvironmentSpec {
@@ -81,21 +86,13 @@ export interface FargateServiceArgs
   repositoryUrl: pulumi.Input<string>;
   initialImageTag: string;
   containerPort: pulumi.Input<number>;
+  originVerify: OriginVerify | null;
 }
 
 export class FargateService extends pulumi.ComponentResource {
   static readonly TYPE = "thanksletter:containerService:FargateService";
 
-  readonly logGroup: aws.cloudwatch.LogGroup;
-  readonly executionRole: aws.iam.Role;
-  readonly executionPolicyAttachment: aws.iam.RolePolicyAttachment;
-  readonly securityGroup: aws.ec2.SecurityGroup;
-  readonly ingressRule: aws.vpc.SecurityGroupIngressRule;
-  readonly egressRule: aws.vpc.SecurityGroupEgressRule;
-  readonly taskDefinition: aws.ecs.TaskDefinition;
-  readonly targetGroup: aws.lb.TargetGroup;
-  readonly listenerRule: aws.lb.ListenerRule;
-  readonly service: aws.ecs.Service;
+  readonly securityGroupId: pulumi.Output<string>;
   readonly serviceName: pulumi.Output<string>;
   readonly serviceArn: pulumi.Output<string>;
   readonly taskDefinitionFamily: pulumi.Output<string>;
@@ -106,7 +103,7 @@ export class FargateService extends pulumi.ComponentResource {
     const child = { parent: this };
     const protectedChild = { parent: this, protect: args.protect };
 
-    this.logGroup = new aws.cloudwatch.LogGroup(
+    const logGroup = new aws.cloudwatch.LogGroup(
       `${name}-logs`,
       {
         name: logGroupName(args.serviceName),
@@ -116,7 +113,7 @@ export class FargateService extends pulumi.ComponentResource {
       protectedChild,
     );
 
-    this.executionRole = new aws.iam.Role(
+    const executionRole = new aws.iam.Role(
       `${name}-execution`,
       {
         assumeRolePolicy: JSON.stringify(executionRolePolicyDocument()),
@@ -124,13 +121,13 @@ export class FargateService extends pulumi.ComponentResource {
       },
       child,
     );
-    this.executionPolicyAttachment = new aws.iam.RolePolicyAttachment(
+    const executionPolicyAttachment = new aws.iam.RolePolicyAttachment(
       `${name}-execution-policy`,
-      { role: this.executionRole.name, policyArn: EXECUTION_POLICY_ARN },
+      { role: executionRole.name, policyArn: EXECUTION_POLICY_ARN },
       child,
     );
 
-    this.securityGroup = new aws.ec2.SecurityGroup(
+    const securityGroup = new aws.ec2.SecurityGroup(
       `${name}-sg`,
       {
         vpcId: args.vpcId,
@@ -139,10 +136,10 @@ export class FargateService extends pulumi.ComponentResource {
       },
       child,
     );
-    this.ingressRule = new aws.vpc.SecurityGroupIngressRule(
+    new aws.vpc.SecurityGroupIngressRule(
       `${name}-sg-in-lb`,
       {
-        securityGroupId: this.securityGroup.id,
+        securityGroupId: securityGroup.id,
         referencedSecurityGroupId: args.loadBalancerSecurityGroupId,
         ipProtocol: TCP_PROTOCOL,
         fromPort: args.containerPort,
@@ -150,10 +147,10 @@ export class FargateService extends pulumi.ComponentResource {
       },
       child,
     );
-    this.egressRule = new aws.vpc.SecurityGroupEgressRule(
+    new aws.vpc.SecurityGroupEgressRule(
       `${name}-sg-out-https`,
       {
-        securityGroupId: this.securityGroup.id,
+        securityGroupId: securityGroup.id,
         ipProtocol: TCP_PROTOCOL,
         fromPort: HTTPS_PORT,
         toPort: HTTPS_PORT,
@@ -181,7 +178,7 @@ export class FargateService extends pulumi.ComponentResource {
       return JSON.stringify([container]);
     });
 
-    this.taskDefinition = new aws.ecs.TaskDefinition(
+    const taskDefinition = new aws.ecs.TaskDefinition(
       `${name}-task`,
       {
         family: args.serviceName,
@@ -190,14 +187,14 @@ export class FargateService extends pulumi.ComponentResource {
         cpu: String(args.cpu),
         memory: String(args.memory),
         runtimePlatform: { operatingSystemFamily: LINUX, cpuArchitecture: X86_64 },
-        executionRoleArn: this.executionRole.arn,
+        executionRoleArn: executionRole.arn,
         containerDefinitions,
         tags: { Name: args.serviceName },
       },
-      { parent: this, dependsOn: [this.logGroup] },
+      { parent: this, dependsOn: [logGroup] },
     );
 
-    this.targetGroup = new aws.lb.TargetGroup(
+    const targetGroup = new aws.lb.TargetGroup(
       `${name}-tg`,
       {
         vpcId: args.vpcId,
@@ -218,34 +215,39 @@ export class FargateService extends pulumi.ComponentResource {
       child,
     );
 
-    this.listenerRule = new aws.lb.ListenerRule(
+    const listenerRule = new aws.lb.ListenerRule(
       `${name}-rule`,
       {
         listenerArn: args.listenerArn,
         priority: args.listenerPriority,
-        conditions: [{ hostHeader: { values: args.hosts } }],
-        actions: [{ type: FORWARD_ACTION, targetGroupArn: this.targetGroup.arn }],
+        conditions: [
+          { hostHeader: { values: args.hosts } },
+          ...(args.originVerify === null
+            ? []
+            : [{ httpHeader: { httpHeaderName: args.originVerify.header, values: [args.originVerify.token] } }]),
+        ],
+        actions: [{ type: FORWARD_ACTION, targetGroupArn: targetGroup.arn }],
         tags: { Name: `${args.serviceName}-rule` },
       },
       child,
     );
 
-    this.service = new aws.ecs.Service(
+    const service = new aws.ecs.Service(
       name,
       {
         name: args.serviceName,
         cluster: args.clusterArn,
-        taskDefinition: this.taskDefinition.arn,
+        taskDefinition: taskDefinition.arn,
         desiredCount: args.desiredCount,
         launchType: FARGATE,
         networkConfiguration: {
           subnets: args.subnetIds,
-          securityGroups: [this.securityGroup.id],
+          securityGroups: [securityGroup.id],
           assignPublicIp: false,
         },
         loadBalancers: [
           {
-            targetGroupArn: this.targetGroup.arn,
+            targetGroupArn: targetGroup.arn,
             containerName: args.containerName,
             containerPort: args.containerPort,
           },
@@ -260,16 +262,18 @@ export class FargateService extends pulumi.ComponentResource {
       {
         parent: this,
         protect: args.protect,
-        dependsOn: [this.listenerRule, this.executionPolicyAttachment],
+        dependsOn: [listenerRule, executionPolicyAttachment],
         ignoreChanges: IGNORED_SERVICE_CHANGES,
       },
     );
 
-    this.serviceName = this.service.name;
-    this.serviceArn = this.service.arn;
-    this.taskDefinitionFamily = this.taskDefinition.family;
-    this.executionRoleArn = this.executionRole.arn;
+    this.securityGroupId = securityGroup.id;
+    this.serviceName = service.name;
+    this.serviceArn = service.arn;
+    this.taskDefinitionFamily = taskDefinition.family;
+    this.executionRoleArn = executionRole.arn;
     this.registerOutputs({
+      securityGroupId: this.securityGroupId,
       serviceName: this.serviceName,
       serviceArn: this.serviceArn,
       taskDefinitionFamily: this.taskDefinitionFamily,

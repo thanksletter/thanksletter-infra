@@ -36,3 +36,54 @@ export function valueOf<T>(output: pulumi.Output<T>): Promise<T> {
     });
   });
 }
+
+export type MockInputs = Record<string, unknown>;
+
+export interface RecordOptions {
+  state?: (type: string, name: string, inputs: MockInputs) => MockInputs;
+  calls?: Record<string, (inputs: MockInputs) => MockInputs>;
+}
+
+export class ResourceRecorder {
+  private readonly created: { type: string; inputs: MockInputs }[] = [];
+
+  add(type: string, inputs: MockInputs): void {
+    this.created.push({ type, inputs });
+  }
+
+  async settle(): Promise<void> {
+    await pulumi.runtime.disconnect();
+  }
+
+  inputsOf(type: string): MockInputs[] {
+    return this.created.filter((resource) => resource.type === type).map((resource) => resource.inputs);
+  }
+}
+
+export async function recordPulumiMocks(options: RecordOptions = {}): Promise<ResourceRecorder> {
+  const recorder = new ResourceRecorder();
+  await pulumi.runtime.setMocks(
+    {
+      newResource(resource) {
+        const inputs: MockInputs = resource.inputs;
+        if (resource.type.startsWith(COMPONENT_TYPE_PREFIX)) {
+          return { id: undefined, state: inputs };
+        }
+        recorder.add(resource.type, inputs);
+        const state = options.state?.(resource.type, resource.name, inputs) ?? {};
+        return { id: `${resource.name}-id`, state: { ...inputs, arn: mockArn(resource.name), ...state } };
+      },
+      call(call) {
+        const handler = options.calls?.[call.token];
+        if (handler === undefined) {
+          throw new Error(`예상하지 않은 조회가 실행되었습니다: ${call.token}`);
+        }
+        return handler(call.inputs);
+      },
+    },
+    "thanksletter",
+    "main",
+    false,
+  );
+  return recorder;
+}

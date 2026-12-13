@@ -18,6 +18,8 @@ const NOT_FOUND_BODY = "Not Found";
 const TEXT_CONTENT_TYPE = "text/plain";
 const REDIRECT_ACTION = "redirect";
 const FIXED_RESPONSE_ACTION = "fixed-response";
+const CLOUDFRONT_INGRESS = "cloudfront";
+const CLOUDFRONT_PREFIX_LIST = "com.amazonaws.global.cloudfront.origin-facing";
 
 export interface LoadBalancerArgs extends LoadBalancerSpec {
   vpcId: pulumi.Input<string>;
@@ -51,18 +53,33 @@ export class LoadBalancer extends pulumi.ComponentResource {
       },
       protectedChild,
     );
-    for (const port of [HTTP_PORT, HTTPS_PORT]) {
+    if (args.ingress === CLOUDFRONT_INGRESS) {
+      const prefixList = aws.ec2.getManagedPrefixListOutput({ name: CLOUDFRONT_PREFIX_LIST }, child);
       new aws.vpc.SecurityGroupIngressRule(
-        `${name}-sg-in-${port}-ipv4`,
+        `${name}-sg-in-${HTTPS_PORT}-cloudfront`,
         {
           securityGroupId: securityGroup.id,
           ipProtocol: TCP_PROTOCOL,
-          fromPort: port,
-          toPort: port,
-          cidrIpv4: ingressCidr,
+          fromPort: HTTPS_PORT,
+          toPort: HTTPS_PORT,
+          prefixListId: prefixList.id,
         },
         child,
       );
+    } else {
+      for (const port of [HTTP_PORT, HTTPS_PORT]) {
+        new aws.vpc.SecurityGroupIngressRule(
+          `${name}-sg-in-${port}-ipv4`,
+          {
+            securityGroupId: securityGroup.id,
+            ipProtocol: TCP_PROTOCOL,
+            fromPort: port,
+            toPort: port,
+            cidrIpv4: ingressCidr,
+          },
+          child,
+        );
+      }
     }
     new aws.vpc.SecurityGroupEgressRule(
       `${name}-sg-out-vpc`,

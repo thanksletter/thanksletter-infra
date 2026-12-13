@@ -18,7 +18,7 @@ const EXECUTION_ROLE_ARN = "arn:aws:iam::000000000000:role/thanksletter-dev-web-
 const ARGS: GithubActionsRoleArgs = {
   roleName: "thanksletter-github-deploy",
   providerArn: PROVIDER_ARN,
-  repository: "thanksletter/thanksletter-infra",
+  repository: "thanksletter@100/thanksletter-infra@200",
   branches: ["main"],
   environments: [],
   managedPolicies: ["AdministratorAccess"],
@@ -94,7 +94,7 @@ describe("GitHub Actions 역할", () => {
         const policy: AssumeRolePolicyDocument = JSON.parse(await valueOf(deploy.role.assumeRolePolicy));
 
         assert.deepEqual(policy.Statement[0].Condition.StringEquals[SUBJECT_KEY], [
-          "repo:thanksletter/thanksletter-infra:ref:refs/heads/main",
+          "repo:thanksletter@100/thanksletter-infra@200:ref:refs/heads/main",
         ]);
       });
     });
@@ -106,7 +106,7 @@ describe("GitHub Actions 역할", () => {
         const policy: AssumeRolePolicyDocument = JSON.parse(await valueOf(deploy.role.assumeRolePolicy));
 
         assert.deepEqual(policy.Statement[0].Condition.StringEquals[SUBJECT_KEY], [
-          "repo:thanksletter/thanksletter-infra:environment:prod",
+          "repo:thanksletter@100/thanksletter-infra@200:environment:prod",
         ]);
       });
     });
@@ -118,8 +118,8 @@ describe("GitHub Actions 역할", () => {
         const policy: AssumeRolePolicyDocument = JSON.parse(await valueOf(deploy.role.assumeRolePolicy));
 
         assert.deepEqual(policy.Statement[0].Condition.StringEquals[SUBJECT_KEY], [
-          "repo:thanksletter/thanksletter-infra:ref:refs/heads/main",
-          "repo:thanksletter/thanksletter-infra:environment:prod",
+          "repo:thanksletter@100/thanksletter-infra@200:ref:refs/heads/main",
+          "repo:thanksletter@100/thanksletter-infra@200:environment:prod",
         ]);
       });
     });
@@ -131,8 +131,8 @@ describe("GitHub Actions 역할", () => {
         const policy: AssumeRolePolicyDocument = JSON.parse(await valueOf(deploy.role.assumeRolePolicy));
 
         assert.deepEqual(policy.Statement[0].Condition.StringEquals[SUBJECT_KEY], [
-          "repo:thanksletter/thanksletter-infra:ref:refs/heads/main",
-          "repo:thanksletter/thanksletter-infra:ref:refs/heads/release/v1",
+          "repo:thanksletter@100/thanksletter-infra@200:ref:refs/heads/main",
+          "repo:thanksletter@100/thanksletter-infra@200:ref:refs/heads/release/v1",
         ]);
       });
     });
@@ -185,7 +185,7 @@ describe("GitHub Actions 역할", () => {
   describe("ECS 배포 권한을 지정하면", () => {
     const WEB_ARGS: GithubActionsRoleArgs = {
       ...ARGS,
-      repository: "thanksletter/thanksletter-web",
+      repository: "thanksletter@100/thanksletter-web@300",
       branches: ["dev"],
       managedPolicies: [],
       ecsDeployTargets: {
@@ -250,6 +250,27 @@ describe("GitHub Actions 역할", () => {
       const role = await valueOf(deploy.ecsDeployPolicy!.role);
 
       assert.equal(role, "thanksletter-github-deploy");
+    });
+  });
+
+  describe("ECS 배포 권한에 저장소만 지정하면", () => {
+    const PUSH_ARGS: GithubActionsRoleArgs = {
+      ...ARGS,
+      repository: "thanksletter@100/thanksletter-server@400",
+      branches: ["dev"],
+      managedPolicies: [],
+      ecsDeployTargets: { repositoryArns: [REPOSITORY_ARN], serviceArns: [], executionRoleArns: [] },
+    };
+
+    it("ECR 로그인과 이미지 푸시만 허용한다.", async () => {
+      const deploy = new GithubActionsRole("ecs-push-only", PUSH_ARGS);
+
+      const policy: PolicyDocument = JSON.parse(await valueOf(deploy.ecsDeployPolicy!.policy));
+
+      assert.deepEqual(
+        policy.Statement.map((statement) => statement.Action[0]),
+        ["ecr:GetAuthorizationToken", "ecr:BatchCheckLayerAvailability"],
+      );
     });
   });
 
