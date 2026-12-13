@@ -4,10 +4,12 @@ import {
   type EnvironmentsSpec,
   type LoadBalancersSpec,
   type NetworkSpec,
+  type RepositoriesSpec,
   parseCertificateSpec,
   parseEnvironmentsSpec,
   parseLoadBalancersSpec,
   parseNetworkSpec,
+  parseRepositoriesSpec,
   validateEnvironmentsSpec,
   validateLoadBalancersSpec,
 } from "@thanksletter/components";
@@ -16,6 +18,7 @@ export interface ThanksletterConfig {
   network: NetworkSpec;
   certificate: CertificateSpec;
   loadBalancers: LoadBalancersSpec;
+  repositories: RepositoriesSpec;
   environments: EnvironmentsSpec;
 }
 
@@ -30,6 +33,7 @@ export function loadThanksletterConfig(): ThanksletterConfig {
     network,
     certificate: parseCertificateSpec(config.requireObject("certificate")),
     loadBalancers,
+    repositories: parseRepositoriesSpec(config.requireObject("repositories")),
     environments,
   };
 }

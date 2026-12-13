@@ -43,6 +43,20 @@ config:
       subnetGroup: public
       idleTimeout: 120
       protect: false
+  thanksletter:repositories:
+    web:
+      imageTagMutability: IMMUTABLE
+      scanOnPush: true
+      lifecycleRules:
+        - tagPrefixes:
+            - prod-
+          keep: 30
+        - tagPrefixes:
+            - dev-
+          keep: 20
+        - tagStatus: untagged
+          expireDays: 7
+      protect: true
   thanksletter:environments:
     dev:
       dns:
