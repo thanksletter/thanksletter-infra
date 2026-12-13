@@ -2,7 +2,8 @@ import * as aws from "@pulumi/aws";
 import * as pulumi from "@pulumi/pulumi";
 import type { DnsSpec } from "./spec";
 
-const ALIAS_RECORD_TYPE = "A";
+const IPV4_RECORD_TYPE = "A";
+const IPV6_RECORD_TYPE = "AAAA";
 
 export interface AliasTarget {
   dnsName: pulumi.Input<string>;
@@ -11,6 +12,7 @@ export interface AliasTarget {
 
 export interface AliasRecordsArgs extends Omit<DnsSpec, "loadBalancer" | "distribution"> {
   target: AliasTarget;
+  ipv6: boolean;
 }
 
 export class AliasRecords extends pulumi.ComponentResource {
@@ -24,25 +26,28 @@ export class AliasRecords extends pulumi.ComponentResource {
 
     const zone = aws.route53.getZoneOutput({ name: args.zoneName, privateZone: false }, child);
 
-    this.fqdns = args.records.map(
-      (record) =>
-        new aws.route53.Record(
-          `${name}-${record}-${ALIAS_RECORD_TYPE.toLowerCase()}`,
-          {
-            zoneId: zone.zoneId,
-            name: record,
-            type: ALIAS_RECORD_TYPE,
-            aliases: [
-              {
-                name: args.target.dnsName,
-                zoneId: args.target.zoneId,
-                evaluateTargetHealth: true,
-              },
-            ],
-          },
-          child,
-        ).fqdn,
-    );
+    const createRecord = (record: string, type: string): aws.route53.Record =>
+      new aws.route53.Record(
+        `${name}-${record}-${type.toLowerCase()}`,
+        {
+          zoneId: zone.zoneId,
+          name: record,
+          type,
+          aliases: [
+            {
+              name: args.target.dnsName,
+              zoneId: args.target.zoneId,
+              evaluateTargetHealth: true,
+            },
+          ],
+        },
+        child,
+      );
+
+    this.fqdns = args.records.map((record) => createRecord(record, IPV4_RECORD_TYPE).fqdn);
+    if (args.ipv6) {
+      args.records.forEach((record) => createRecord(record, IPV6_RECORD_TYPE));
+    }
     this.registerOutputs({ fqdns: this.fqdns });
   }
 }
