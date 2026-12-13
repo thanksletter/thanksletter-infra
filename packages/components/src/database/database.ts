@@ -8,6 +8,10 @@ const STORAGE_TYPE = "gp3";
 const TCP_PROTOCOL = "tcp";
 const FINAL_SNAPSHOT_SUFFIX = "-final";
 
+export function parameterGroupName(identifier: string, family: string): string {
+  return `${identifier}-${family.replace(".", "-")}`;
+}
+
 export interface DatabaseArgs extends Omit<DatabaseSpec, "subnetGroup" | "clients"> {
   identifier: string;
   vpcId: pulumi.Input<string>;
@@ -44,11 +48,12 @@ export class Database extends pulumi.ComponentResource {
       child,
     );
 
+    const family = parameterGroupFamily(args.engineVersion);
     this.parameterGroup = new aws.rds.ParameterGroup(
       `${name}-params`,
       {
-        name: args.identifier,
-        family: parameterGroupFamily(args.engineVersion),
+        name: parameterGroupName(args.identifier, family),
+        family,
         parameters: Object.entries(args.parameters).map(([parameterName, value]) => ({ name: parameterName, value })),
         tags: { Name: args.identifier },
       },
