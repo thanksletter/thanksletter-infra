@@ -5,6 +5,7 @@ import {
   envName,
   LoadBalancer,
   Network,
+  Repository,
   resourceName,
 } from "@thanksletter/components";
 import { loadThanksletterConfig } from "./config";
@@ -23,6 +24,13 @@ const loadBalancers = new Map(
       subnetIds: Object.values(network.subnetIds[spec.subnetGroup]),
       certificateArn: certificate.certificateArn,
     }),
+  ]),
+);
+
+const repositories = new Map(
+  Object.entries(config.repositories).map(([key, spec]) => [
+    key,
+    new Repository(resourceName(`ecr-${key}`), { ...spec, repositoryName: resourceName(key) }),
   ]),
 );
 
@@ -53,5 +61,8 @@ export const natGatewayIds = network.natGatewayIds;
 export const certificateArn = pulumi.secret(certificate.certificateArn);
 export const loadBalancerDnsNames = Object.fromEntries(
   [...loadBalancers].map(([key, loadBalancer]) => [key, loadBalancer.dnsName]),
+);
+export const repositoryUrls = pulumi.secret(
+  Object.fromEntries([...repositories].map(([key, repository]) => [key, repository.repositoryUrl])),
 );
 export const domains = Object.fromEntries(environmentRecords);
