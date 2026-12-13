@@ -13,7 +13,7 @@ describe("GitHub Actions 역할 설정", () => {
     it("역할 이름별로 지정한 설정을 읽는다.", () => {
       const roles = parseGithubActionsRolesSpec({ deploy: { ...ROLE, maxSessionHours: 2, protect: true } });
 
-      assert.deepEqual(roles, { deploy: { ...ROLE, maxSessionHours: 2, protect: true } });
+      assert.deepEqual(roles, { deploy: { ...ROLE, environments: [], maxSessionHours: 2, protect: true } });
     });
   });
 
@@ -21,7 +21,7 @@ describe("GitHub Actions 역할 설정", () => {
     it("세션 1시간, 삭제 보호 비활성화를 사용한다.", () => {
       const roles = parseGithubActionsRolesSpec({ deploy: ROLE });
 
-      assert.deepEqual(roles, { deploy: { ...ROLE, maxSessionHours: 1, protect: false } });
+      assert.deepEqual(roles, { deploy: { ...ROLE, environments: [], maxSessionHours: 1, protect: false } });
     });
   });
 
@@ -51,13 +51,38 @@ describe("GitHub Actions 역할 설정", () => {
     }
   });
 
-  describe("브랜치가 하나도 없으면", () => {
+  describe("브랜치와 환경을 모두 지정하지 않으면", () => {
     it("오류가 발생한다.", () => {
       assert.throws(
         () => parseGithubActionsRolesSpec({ deploy: { ...ROLE, branches: [] } }),
-        /githubActionsRoles\.deploy\.branches: 값이 1개 이상인 목록/,
+        /githubActionsRoles\.deploy: branches 또는 environments 를 하나 이상 지정해야 합니다/,
       );
     });
+  });
+
+  describe("환경만 지정하면", () => {
+    it("지정한 환경을 읽는다.", () => {
+      const roles = parseGithubActionsRolesSpec({ deploy: { ...ROLE, branches: undefined, environments: ["prod"] } });
+
+      assert.deepEqual(roles.deploy.environments, ["prod"]);
+    });
+
+    it("브랜치는 빈 목록으로 읽는다.", () => {
+      const roles = parseGithubActionsRolesSpec({ deploy: { ...ROLE, branches: undefined, environments: ["prod"] } });
+
+      assert.deepEqual(roles.deploy.branches, []);
+    });
+  });
+
+  describe("환경 이름에 와일드카드나 공백이 있으면", () => {
+    for (const environment of ["*", "pr od", "prod/*"]) {
+      it(`${environment}는 오류가 발생한다.`, () => {
+        assert.throws(
+          () => parseGithubActionsRolesSpec({ deploy: { ...ROLE, environments: [environment] } }),
+          /githubActionsRoles\.deploy\.environments\[0\]: .* 올바른 환경 이름이 아닙니다/,
+        );
+      });
+    }
   });
 
   describe("브랜치 이름에 와일드카드나 공백이 있으면", () => {
@@ -122,8 +147,8 @@ describe("GitHub Actions 역할 설정", () => {
   describe("허용되지 않은 설정 키가 있으면", () => {
     it("오류가 발생한다.", () => {
       assert.throws(
-        () => parseGithubActionsRolesSpec({ deploy: { ...ROLE, environments: ["main"] } }),
-        /githubActionsRoles\.deploy\.environments: 허용되지 않은 설정 키/,
+        () => parseGithubActionsRolesSpec({ deploy: { ...ROLE, tags: ["main"] } }),
+        /githubActionsRoles\.deploy\.tags: 허용되지 않은 설정 키/,
       );
     });
   });

@@ -68,8 +68,8 @@ config:
   thanksletter:githubActionsRoles:
     deploy:
       repository: thanksletter/thanksletter-infra
-      branches:
-        - main
+      environments:
+        - prod
       managedPolicies:
         - AdministratorAccess
       maxSessionHours: 1
