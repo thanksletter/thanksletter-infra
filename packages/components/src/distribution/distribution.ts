@@ -18,6 +18,7 @@ const NO_GEO_RESTRICTION = "none";
 const CACHING_OPTIMIZED_POLICY_ID = "658327ea-f89d-4fab-a63d-7e88639e58f6";
 const CACHING_DISABLED_POLICY_ID = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad";
 const ALL_VIEWER_ORIGIN_REQUEST_POLICY_ID = "216adef6-5c7f-47e4-b989-5492eafa07d3";
+const SECURITY_HEADERS_POLICY_ID = "67f7725c-6f97-4210-82d7-5512b31e9d03";
 export const ORIGIN_VERIFY_HEADER = "X-Origin-Verify";
 
 export interface DistributionArgs extends Omit<DistributionSpec, "loadBalancer"> {
@@ -80,6 +81,7 @@ export class Distribution extends pulumi.ComponentResource {
           cachedMethods: READ_METHODS,
           cachePolicyId: CACHING_DISABLED_POLICY_ID,
           originRequestPolicyId: ALL_VIEWER_ORIGIN_REQUEST_POLICY_ID,
+          responseHeadersPolicyId: SECURITY_HEADERS_POLICY_ID,
           compress: true,
         },
         orderedCacheBehaviors: args.cachedPaths.map((pathPattern) => ({
@@ -90,6 +92,7 @@ export class Distribution extends pulumi.ComponentResource {
           cachedMethods: READ_METHODS,
           cachePolicyId: CACHING_OPTIMIZED_POLICY_ID,
           originRequestPolicyId: ALL_VIEWER_ORIGIN_REQUEST_POLICY_ID,
+          responseHeadersPolicyId: SECURITY_HEADERS_POLICY_ID,
           compress: true,
         })),
         viewerCertificate: {
