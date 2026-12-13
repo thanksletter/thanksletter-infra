@@ -1,0 +1,48 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { parseBucketsSpec } from "./validate";
+
+describe("S3 버킷 설정 검증", () => {
+  it("이름마다 설정을 읽는다.", () => {
+    assert.deepEqual(
+      parseBucketsSpec({ "pulumi-state": { versioning: false, protect: true, retainOnDelete: true } }),
+      { "pulumi-state": { versioning: false, protect: true, retainOnDelete: true } },
+    );
+  });
+
+  it("값을 지정하지 않으면 버전 관리 활성화, 삭제 보호와 삭제 시 보존 비활성화로 처리한다.", () => {
+    assert.deepEqual(parseBucketsSpec({ uploads: {} }), {
+      uploads: { versioning: true, protect: false, retainOnDelete: false },
+    });
+  });
+
+  it("버킷이 하나도 없으면 오류가 발생한다.", () => {
+    assert.throws(() => parseBucketsSpec({}), /buckets:/);
+  });
+
+  it("이름에 대문자나 밑줄이 있으면 오류가 발생한다.", () => {
+    assert.throws(() => parseBucketsSpec({ Pulumi_State: {} }), /buckets\.Pulumi_State/);
+  });
+
+  it("이름이 50자를 넘으면 오류가 발생한다.", () => {
+    assert.doesNotThrow(() => parseBucketsSpec({ ["a".repeat(50)]: {} }));
+    assert.throws(() => parseBucketsSpec({ ["a".repeat(51)]: {} }), /50자 이하/);
+  });
+
+  it("이름이 S3 예약 접미사로 끝나면 오류가 발생한다.", () => {
+    assert.throws(() => parseBucketsSpec({ "logs-s3alias": {} }), /-s3alias로 끝날 수 없습니다/);
+  });
+
+  it("설정 값이 true, false가 아니면 오류가 발생한다.", () => {
+    for (const key of ["versioning", "protect", "retainOnDelete"]) {
+      assert.throws(
+        () => parseBucketsSpec({ uploads: { [key]: "yes" } }),
+        new RegExp(`buckets\\.uploads\\.${key}`),
+      );
+    }
+  });
+
+  it("허용되지 않은 설정 키가 있으면 오류가 발생한다.", () => {
+    assert.throws(() => parseBucketsSpec({ uploads: { acl: "private" } }), /buckets\.uploads\.acl/);
+  });
+});

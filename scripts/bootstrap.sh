@@ -23,7 +23,7 @@ command -v aws >/dev/null || fail "AWS CLI가 필요합니다. https://aws.amazo
 command -v pulumi >/dev/null || fail "Pulumi CLI가 필요합니다. curl -fsSL https://get.pulumi.com | sh"
 
 echo "AWS 자격 증명 확인"
-ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)" ||
+aws sts get-caller-identity >/dev/null ||
   fail "AWS 자격 증명이 올바르지 않습니다."
 
 if [ -z "${PULUMI_CONFIG_PASSPHRASE:-}" ]; then
@@ -39,7 +39,7 @@ fi
 export PULUMI_CONFIG_PASSPHRASE
 
 if [ -z "${PULUMI_BACKEND_URL:-}" ]; then
-  PULUMI_BACKEND_URL="s3://thanksletter-pulumi-state-$ACCOUNT_ID?region=$AWS_REGION"
+  PULUMI_BACKEND_URL="s3://thanksletter-pulumi-state?region=$AWS_REGION"
 fi
 BUCKET="$(printf '%s' "$PULUMI_BACKEND_URL" | sed -nE 's#^s3://([^?/]+).*#\1#p')"
 if [ -n "$BUCKET" ] && ! aws s3api head-bucket --bucket "$BUCKET" >/dev/null 2>&1; then

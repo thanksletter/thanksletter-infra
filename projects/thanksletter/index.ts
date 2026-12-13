@@ -1,6 +1,7 @@
 import * as pulumi from "@pulumi/pulumi";
 import {
   AliasRecords,
+  Bucket,
   Certificate,
   envName,
   LoadBalancer,
@@ -34,6 +35,13 @@ const repositories = new Map(
   ]),
 );
 
+const buckets = new Map(
+  Object.entries(config.buckets).map(([key, spec]) => [
+    key,
+    new Bucket(resourceName(`s3-${key}`), { ...spec, bucketName: resourceName(key) }),
+  ]),
+);
+
 function requireLoadBalancer(key: string): LoadBalancer {
   const loadBalancer = loadBalancers.get(key);
   if (loadBalancer === undefined) {
@@ -64,5 +72,8 @@ export const loadBalancerDnsNames = Object.fromEntries(
 );
 export const repositoryUrls = pulumi.secret(
   Object.fromEntries([...repositories].map(([key, repository]) => [key, repository.repositoryUrl])),
+);
+export const bucketNames = Object.fromEntries(
+  [...buckets].map(([key, bucket]) => [key, bucket.bucketName]),
 );
 export const domains = Object.fromEntries(environmentRecords);

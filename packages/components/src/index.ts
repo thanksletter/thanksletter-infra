@@ -4,5 +4,6 @@ export * from "./network";
 export * from "./certificate";
 export * from "./load-balancer";
 export * from "./container-registry";
+export * from "./storage";
 export * from "./dns";
 export * from "./environment";
