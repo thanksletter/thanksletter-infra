@@ -20,7 +20,7 @@ export function readNamedEntries(
   errors: ConfigErrors,
 ): [string, unknown][] {
   if (!isFields(value) || Object.keys(value).length === 0) {
-    errors.add(`${path}: 이름: 설정 형태로 하나 이상 적어야 합니다.`);
+    errors.add(`${path}: 이름: 설정 형태의 항목을 하나 이상 지정해야 합니다.`);
     return [];
   }
   const entries: [string, unknown][] = [];
@@ -70,13 +70,13 @@ export class FieldReader {
     errors: ConfigErrors = new ConfigErrors(),
   ): FieldReader | null {
     if (!isFields(value)) {
-      errors.add(`${path}: 키: 값 형태로 적어야 합니다.`);
+      errors.add(`${path}: 키: 값 형태로 지정해야 합니다.`);
       return null;
     }
     const reader = new FieldReader(value, path, errors);
     for (const key of Object.keys(value)) {
       if (!allowedKeys.includes(key)) {
-        errors.add(`${reader.at(key)}: 알 수 없는 설정입니다.`);
+        errors.add(`${reader.at(key)}: 허용되지 않은 설정 키입니다.`);
       }
     }
     return reader;
@@ -103,7 +103,7 @@ export class FieldReader {
   string(key: string): string {
     const value = this.fields[key];
     if (typeof value !== "string" || value === "") {
-      this.errors.add(`${this.at(key)}: 값을 적어야 합니다.`);
+      this.errors.add(`${this.at(key)}: 값을 지정해야 합니다.`);
       return "";
     }
     return value;
@@ -156,14 +156,14 @@ export class FieldReader {
       return [];
     }
     if (!Array.isArray(value) || value.length < minLength) {
-      this.errors.add(`${this.at(key)}: 값을 ${minLength}개 이상 목록으로 적어야 합니다.`);
+      this.errors.add(`${this.at(key)}: 값이 ${minLength}개 이상인 목록을 지정해야 합니다.`);
       return [];
     }
     const items: string[] = [];
     for (let i = 0; i < value.length; i++) {
       const item: unknown = value[i];
       if (typeof item !== "string" || item === "") {
-        this.errors.add(`${this.at(key)}[${i}]: 값을 적어야 합니다.`);
+        this.errors.add(`${this.at(key)}[${i}]: 값을 지정해야 합니다.`);
         continue;
       }
       items.push(item);
@@ -174,7 +174,7 @@ export class FieldReader {
   list(key: string, minLength: number): unknown[] {
     const value = this.fields[key];
     if (!Array.isArray(value) || value.length < minLength) {
-      this.errors.add(`${this.at(key)}: 값을 ${minLength}개 이상 목록으로 적어야 합니다.`);
+      this.errors.add(`${this.at(key)}: 값이 ${minLength}개 이상인 목록을 지정해야 합니다.`);
       return [];
     }
     return Array.from(value);

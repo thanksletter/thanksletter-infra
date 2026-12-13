@@ -46,7 +46,7 @@ export function planNetwork(name: string, spec: NetworkSpec): NetworkPlan {
     const [hostSpec] = internetSubnets(spec, az);
     const subnet = subnets.find((s) => s.spec === hostSpec);
     if (!subnet) {
-      throw new Error(`NAT Gateway를 둘 ${az}의 egress: internet 서브넷이 없습니다`);
+      throw new Error(`NAT Gateway를 배치할 ${az}의 egress: internet 서브넷이 없습니다`);
     }
     const suffix = azSuffix(az);
     return { name: `${name}-nat-${suffix}`, eipName: `${name}-nat-eip-${suffix}`, az, subnet };
@@ -115,7 +115,7 @@ function checkDuplicateNames(plan: NetworkPlan): void {
   };
   const errors = Object.entries(namesByType).flatMap(([type, names]) =>
     [...new Set(names.filter((n, i) => names.indexOf(n) !== i))].map(
-      (n) => `${type} 이름이 중복됩니다: ${n} (그룹 이름과 서브넷 name 조합을 바꾸세요)`,
+      (n) => `${type} 이름이 중복됩니다: ${n} (그룹 이름과 서브넷 name의 조합을 변경해 주세요)`,
     ),
   );
   if (errors.length > 0) {

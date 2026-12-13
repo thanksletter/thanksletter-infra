@@ -61,7 +61,7 @@ describe("별칭 레코드 컴포넌트", () => {
     assert.deepEqual(zoneQueries, [{ name: "thanksletter.com", privateZone: false }]);
   });
 
-  it("도메인마다 ALB 를 가리키는 A 별칭 레코드를 만든다.", async () => {
+  it("도메인마다 ALB를 대상으로 하는 A 별칭 레코드를 생성한다.", async () => {
     const { records, fqdns } = await createRecords("records", args);
 
     assert.deepEqual(

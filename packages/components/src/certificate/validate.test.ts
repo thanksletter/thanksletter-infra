@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { parseCertificateSpec, validationDomain } from "./validate";
 
-describe("인증서 설정 검사", () => {
+describe("인증서 설정 검증", () => {
   it("영역에 속한 도메인과 와일드카드 도메인을 허용한다.", () => {
     const spec = parseCertificateSpec({
       zoneName: "thanksletter.com",
@@ -18,7 +18,7 @@ describe("인증서 설정 검사", () => {
     });
   });
 
-  it("추가 도메인을 적지 않으면 빈 목록으로 둔다.", () => {
+  it("추가 도메인을 지정하지 않으면 빈 목록으로 처리한다.", () => {
     const spec = parseCertificateSpec({ zoneName: "thanksletter.com", domainName: "thanksletter.com" });
 
     assert.deepEqual(spec.subjectAlternativeNames, []);
@@ -38,7 +38,7 @@ describe("인증서 설정 검사", () => {
     );
   });
 
-  it("모르는 키가 있으면 오류가 발생한다.", () => {
+  it("허용되지 않은 설정 키가 있으면 오류가 발생한다.", () => {
     assert.throws(
       () =>
         parseCertificateSpec({
@@ -50,7 +50,7 @@ describe("인증서 설정 검사", () => {
     );
   });
 
-  it("대문자로 적은 도메인은 소문자로 바꾼다.", () => {
+  it("대문자로 지정한 도메인은 소문자로 변환한다.", () => {
     const spec = parseCertificateSpec({
       zoneName: "Thanksletter.com",
       domainName: "THANKSLETTER.COM",
@@ -65,7 +65,7 @@ describe("인증서 설정 검사", () => {
     });
   });
 
-  it("빈 칸이 있는 도메인 목록이면 설정 오류가 발생한다.", () => {
+  it("요소가 누락된 도메인 목록이면 설정 오류가 발생한다.", () => {
     assert.throws(
       () =>
         parseCertificateSpec({

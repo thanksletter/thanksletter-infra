@@ -109,7 +109,7 @@ describe("인증서 컴포넌트", () => {
       assert.deepEqual(created.zoneQueries, [{ name: "thanksletter.com", privateZone: false }]);
     });
 
-    it("두 도메인을 담은 인증서를 DNS 방식으로 요청한다.", async () => {
+    it("두 도메인을 포함한 인증서를 DNS 방식으로 요청한다.", async () => {
       const { created } = await createCertificate("wildcard-request", args);
 
       assert.equal(created.certificates.length, 1);
@@ -154,7 +154,7 @@ describe("인증서 컴포넌트", () => {
       protect: false,
     };
 
-    it("도메인마다 자기 검증 값으로 레코드를 만든다.", async () => {
+    it("도메인별 검증 값으로 레코드를 생성한다.", async () => {
       const { created } = await createCertificate("subdomain-record", args);
 
       assert.deepEqual(
@@ -166,7 +166,7 @@ describe("인증서 컴포넌트", () => {
       );
     });
 
-    it("추가 도메인을 모두 담아 인증서를 요청한다.", async () => {
+    it("추가 도메인을 모두 포함하여 인증서를 요청한다.", async () => {
       const { created } = await createCertificate("subdomain-request", args);
 
       assert.deepEqual(created.certificates[0].subjectAlternativeNames, [
@@ -175,7 +175,7 @@ describe("인증서 컴포넌트", () => {
       ]);
     });
 
-    it("모든 검증 레코드가 반영될 때까지 기다린다.", async () => {
+    it("모든 검증 레코드가 반영될 때까지 대기한다.", async () => {
       const { created } = await createCertificate("subdomain-validation", args);
 
       assert.deepEqual(created.validations[0].validationRecordFqdns, [

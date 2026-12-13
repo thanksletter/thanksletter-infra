@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { parseDnsSpec } from "./validate";
 
-describe("DNS 설정 검사", () => {
-  it("영역에 속한 도메인을 소문자로 읽는다.", () => {
+describe("DNS 설정 검증", () => {
+  it("영역에 속한 도메인을 소문자로 변환한다.", () => {
     const spec = parseDnsSpec({
       zoneName: "Thanksletter.com",
       loadBalancer: "public",
@@ -31,7 +31,7 @@ describe("DNS 설정 검사", () => {
     );
   });
 
-  it("같은 도메인이 두 번 있으면 오류가 발생한다.", () => {
+  it("도메인이 중복되면 오류가 발생한다.", () => {
     assert.throws(
       () =>
         parseDnsSpec({
@@ -43,14 +43,14 @@ describe("DNS 설정 검사", () => {
     );
   });
 
-  it("빈 칸이 있는 레코드 목록이면 설정 오류가 발생한다.", () => {
+  it("요소가 누락된 레코드 목록이면 설정 오류가 발생한다.", () => {
     assert.throws(
       () => parseDnsSpec({ zoneName: "thanksletter.com", loadBalancer: "public", records: new Array(1) }),
       /dns\.records\[0\]/,
     );
   });
 
-  it("가리킬 로드 밸런서가 없으면 오류가 발생한다.", () => {
+  it("참조할 로드 밸런서를 지정하지 않으면 오류가 발생한다.", () => {
     assert.throws(
       () => parseDnsSpec({ zoneName: "thanksletter.com", records: ["dev.thanksletter.com"] }),
       /dns\.loadBalancer/,
@@ -61,7 +61,7 @@ describe("DNS 설정 검사", () => {
     assert.throws(() => parseDnsSpec({ zoneName: "thanksletter.com", loadBalancer: "public", records: [] }), /dns\.records/);
   });
 
-  it("모르는 키가 있으면 오류가 발생한다.", () => {
+  it("허용되지 않은 설정 키가 있으면 오류가 발생한다.", () => {
     assert.throws(
       () => parseDnsSpec({ zoneName: "thanksletter.com", loadBalancer: "public", records: ["dev.thanksletter.com"], ttl: 60 }),
       /dns\.ttl/,
