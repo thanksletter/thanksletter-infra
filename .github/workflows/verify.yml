@@ -1,0 +1,22 @@
+name: verify
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+
+      - name: Build Docker Image
+        run: docker compose build infra
+
+      - name: Install, Build, Test, Shell Syntax Check
+        run: docker compose run --rm -T infra bash -c 'npm ci && npm run build && npm test && for script in scripts/*.sh; do bash -n "$script" || exit 1; done'

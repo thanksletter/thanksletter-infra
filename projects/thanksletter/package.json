@@ -1,0 +1,13 @@
+{
+  "name": "thanksletter",
+  "private": true,
+  "main": "index.ts",
+  "scripts": {
+    "build": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@pulumi/aws": "^7.55.0",
+    "@pulumi/pulumi": "^3.277.0",
+    "@thanksletter/components": "*"
+  }
+}
