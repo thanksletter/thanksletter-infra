@@ -67,7 +67,7 @@ config:
       retainOnDelete: true
   thanksletter:githubActionsRoles:
     deploy:
-      repository: thanksletter/thanksletter-infra
+      repository: thanksletter@358311221/thanksletter-infra@1462868869
       environments:
         - prod
       managedPolicies:
@@ -75,7 +75,7 @@ config:
       maxSessionHours: 1
       protect: true
     web-dev:
-      repository: thanksletter/thanksletter-web
+      repository: thanksletter@358311221/thanksletter-web@1462866819
       branches:
         - dev
       ecsDeploy:

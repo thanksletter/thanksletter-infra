@@ -5,7 +5,7 @@ import { ConfigErrors, FieldReader, isFields, readNamedEntries } from "../valida
 import type { EcsDeploySpec, GithubActionsRoleSpec, GithubActionsRolesSpec } from "./spec";
 
 const ERROR_TITLE = "GitHub Actions 역할 설정이 올바르지 않습니다";
-const REPOSITORY_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+const REPOSITORY_PATTERN = /^[A-Za-z0-9_.-]+@[0-9]+\/[A-Za-z0-9_.-]+@[0-9]+$/;
 const BRANCH_PATTERN = /^[A-Za-z0-9._\/-]+$/;
 const MANAGED_POLICY_PATTERN = /^[A-Za-z0-9+=,.@_-]+$/;
 const ENVIRONMENT_PATTERN = /^[A-Za-z0-9._-]+$/;
@@ -76,7 +76,7 @@ export function parseGithubActionsRolesSpec(value: unknown, path = "githubAction
     }
     const repository = reader.string(ROLE_KEY.repository);
     if (repository !== "" && !REPOSITORY_PATTERN.test(repository)) {
-      errors.add(`${reader.at(ROLE_KEY.repository)}: 소유자/저장소 형식으로 지정해야 합니다.`);
+      errors.add(`${reader.at(ROLE_KEY.repository)}: 소유자@소유자ID/저장소@저장소ID 형식으로 지정해야 합니다.`);
     }
     const branches = reader.stringList(ROLE_KEY.branches, OPTIONAL_LIST);
     checkEach(branches, BRANCH_PATTERN, reader.at(ROLE_KEY.branches), "브랜치", errors);
