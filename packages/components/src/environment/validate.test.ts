@@ -10,14 +10,14 @@ const DNS = {
 };
 
 const LOAD_BALANCERS: LoadBalancersSpec = {
-  public: { scheme: "internet-facing", subnetGroup: "public", idleTimeout: 60, protect: false },
+  public: { scheme: "internet-facing", ingress: "internet", subnetGroup: "public", idleTimeout: 60, protect: false },
 };
 
 describe("환경 설정 검증", () => {
   it("환경마다 설정을 읽는다.", () => {
     const specs = parseEnvironmentsSpec({ dev: { dns: DNS }, prod: {} });
 
-    assert.deepEqual(specs.get("dev"), { dns: DNS });
+    assert.deepEqual(specs.get("dev"), { dns: { ...DNS, distribution: null } });
     assert.deepEqual(specs.get("prod"), { dns: null });
   });
 

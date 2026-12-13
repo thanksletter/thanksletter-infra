@@ -1,0 +1,216 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { parseCertificateSpec } from "../certificate";
+import { parseEnvironmentsSpec } from "../environment";
+import { parseLoadBalancersSpec } from "../load-balancer";
+import {
+  distributionAliases,
+  type DistributionReferences,
+  parseDistributionSecretsSpec,
+  parseDistributionsSpec,
+  validateDistributionSecretsSpec,
+  validateDistributionsSpec,
+} from "./validate";
+
+const DISTRIBUTION = {
+  loadBalancer: "public",
+  originDomain: "origin.thanksletter.com",
+  cachedPaths: ["/_next/static/*", "/images/*"],
+  priceClass: "PriceClass_200",
+};
+
+const TOKEN = "a".repeat(32);
+
+const CERTIFICATE = parseCertificateSpec({
+  zoneName: "thanksletter.com",
+  domainName: "thanksletter.com",
+  subjectAlternativeNames: ["*.thanksletter.com"],
+});
+
+const LOAD_BALANCERS = parseLoadBalancersSpec({
+  public: { scheme: "internet-facing", subnetGroup: "public", ingress: "cloudfront" },
+  internal: { scheme: "internal", subnetGroup: "app" },
+});
+
+function environmentsWith(dns: Record<string, unknown>) {
+  return parseEnvironmentsSpec({
+    dev: { dns: { zoneName: "thanksletter.com", loadBalancer: "public", records: ["dev.thanksletter.com"], ...dns } },
+  });
+}
+
+const REFERENCES: DistributionReferences = {
+  certificate: CERTIFICATE,
+  loadBalancers: LOAD_BALANCERS,
+  environments: environmentsWith({ distribution: "web" }),
+};
+
+describe("CloudFront 배포 설정", () => {
+  describe("필수 값만 지정하면", () => {
+    it("삭제 보호를 비활성화한다.", () => {
+      const distributions = parseDistributionsSpec({ web: DISTRIBUTION });
+
+      assert.deepEqual(distributions.web, { ...DISTRIBUTION, protect: false });
+    });
+  });
+
+  describe("캐시 경로가 /로 시작하지 않으면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => parseDistributionsSpec({ web: { ...DISTRIBUTION, cachedPaths: ["images/*"] } }),
+        /distributions\.web\.cachedPaths\[0\]: images\/\* 는 \/ 로 시작하는 경로여야 합니다/,
+      );
+    });
+  });
+
+  describe("캐시 경로가 중복되면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => parseDistributionsSpec({ web: { ...DISTRIBUTION, cachedPaths: ["/images/*", "/images/*"] } }),
+        /distributions\.web\.cachedPaths: 중복된 경로가 있습니다/,
+      );
+    });
+  });
+
+  describe("지원하지 않는 가격 등급을 지정하면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => parseDistributionsSpec({ web: { ...DISTRIBUTION, priceClass: "PriceClass_Korea" } }),
+        /distributions\.web\.priceClass: PriceClass_100, PriceClass_200, PriceClass_All 중 하나/,
+      );
+    });
+  });
+});
+
+describe("CloudFront 배포 별칭", () => {
+  describe("환경 DNS가 배포를 가리키면", () => {
+    it("그 레코드를 별칭으로 사용한다.", () => {
+      assert.deepEqual(distributionAliases(REFERENCES.environments, "web"), ["dev.thanksletter.com"]);
+    });
+  });
+
+  describe("환경 DNS가 로드 밸런서를 직접 가리키면", () => {
+    it("별칭이 없다.", () => {
+      assert.deepEqual(distributionAliases(environmentsWith({}), "web"), []);
+    });
+  });
+});
+
+describe("CloudFront 배포 참조 검증", () => {
+  describe("모든 참조가 올바르면", () => {
+    it("오류가 발생하지 않는다.", () => {
+      const distributions = parseDistributionsSpec({ web: DISTRIBUTION });
+
+      assert.doesNotThrow(() => validateDistributionsSpec(distributions, REFERENCES));
+    });
+  });
+
+  describe("원본 로드 밸런서가 없으면", () => {
+    it("오류가 발생한다.", () => {
+      const distributions = parseDistributionsSpec({ web: { ...DISTRIBUTION, loadBalancer: "edge" } });
+
+      assert.throws(
+        () => validateDistributionsSpec(distributions, REFERENCES),
+        /distributions\.web\.loadBalancer: edge 로드 밸런서가 없습니다/,
+      );
+    });
+  });
+
+  describe("내부용 로드 밸런서를 원본으로 지정하면", () => {
+    it("오류가 발생한다.", () => {
+      const distributions = parseDistributionsSpec({ web: { ...DISTRIBUTION, loadBalancer: "internal" } });
+
+      assert.throws(
+        () => validateDistributionsSpec(distributions, REFERENCES),
+        /distributions\.web\.loadBalancer: internet-facing 로드 밸런서만 원본으로 사용할 수 있습니다/,
+      );
+    });
+  });
+
+  describe("원본 도메인이 인증서에 포함되지 않으면", () => {
+    it("오류가 발생한다.", () => {
+      const distributions = parseDistributionsSpec({ web: { ...DISTRIBUTION, originDomain: "a.origin.thanksletter.com" } });
+
+      assert.throws(
+        () => validateDistributionsSpec(distributions, REFERENCES),
+        /distributions\.web\.originDomain: a\.origin\.thanksletter\.com 는 인증서에 포함되지 않은 도메인입니다/,
+      );
+    });
+  });
+
+  describe("원본 도메인을 서비스 도메인과 같게 지정하면", () => {
+    it("오류가 발생한다.", () => {
+      const distributions = parseDistributionsSpec({ web: { ...DISTRIBUTION, originDomain: "dev.thanksletter.com" } });
+
+      assert.throws(
+        () => validateDistributionsSpec(distributions, REFERENCES),
+        /distributions\.web\.originDomain: 서비스 도메인과 다른 원본 전용 도메인을 지정해야 합니다/,
+      );
+    });
+  });
+
+  describe("배포를 가리키는 환경 DNS 레코드가 없으면", () => {
+    it("오류가 발생한다.", () => {
+      const distributions = parseDistributionsSpec({ web: DISTRIBUTION });
+
+      assert.throws(
+        () => validateDistributionsSpec(distributions, { ...REFERENCES, environments: environmentsWith({}) }),
+        /distributions\.web: 이 배포를 가리키는 환경 DNS 레코드가 없습니다/,
+      );
+    });
+  });
+
+  describe("환경 DNS가 없는 배포를 가리키면", () => {
+    it("오류가 발생한다.", () => {
+      const distributions = parseDistributionsSpec({ web: DISTRIBUTION });
+
+      assert.throws(
+        () =>
+          validateDistributionsSpec(distributions, {
+            ...REFERENCES,
+            environments: environmentsWith({ distribution: "admin" }),
+          }),
+        /environments\.dev\.dns\.distribution: admin 배포가 없습니다/,
+      );
+    });
+  });
+
+  describe("CloudFront 수신만 허용한 로드 밸런서를 원본으로 쓰는 배포가 없으면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => validateDistributionsSpec({}, { ...REFERENCES, environments: environmentsWith({}) }),
+        /distributions: ingress가 cloudfront인 public 로드 밸런서를 원본으로 사용하는 배포가 없습니다/,
+      );
+    });
+  });
+});
+
+describe("CloudFront 배포 비밀 설정", () => {
+  describe("원본 확인 토큰을 지정하면", () => {
+    it("그대로 읽는다.", () => {
+      const secrets = parseDistributionSecretsSpec({ web: { originVerifyToken: TOKEN } });
+
+      assert.deepEqual(secrets.web, { originVerifyToken: TOKEN });
+    });
+  });
+
+  describe("원본 확인 토큰이 32자보다 짧으면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => parseDistributionSecretsSpec({ web: { originVerifyToken: "short" } }),
+        /distributionSecrets\.web\.originVerifyToken: 영문과 숫자 32~128자여야 합니다/,
+      );
+    });
+  });
+
+  describe("배포의 비밀 설정이 없으면", () => {
+    it("오류가 발생한다.", () => {
+      const distributions = parseDistributionsSpec({ web: DISTRIBUTION });
+      const secrets = parseDistributionSecretsSpec({ admin: { originVerifyToken: TOKEN } });
+
+      assert.throws(
+        () => validateDistributionSecretsSpec(secrets, distributions),
+        /distributionSecrets\.web: web 배포의 비밀 설정을 지정해야 합니다/,
+      );
+    });
+  });
+});

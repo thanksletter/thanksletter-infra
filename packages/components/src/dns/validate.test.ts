@@ -13,8 +13,20 @@ describe("DNS 설정 검증", () => {
     assert.deepEqual(spec, {
       zoneName: "thanksletter.com",
       loadBalancer: "public",
+      distribution: null,
       records: ["dev.thanksletter.com", "thanksletter.com"],
     });
+  });
+
+  it("배포를 지정하면 배포 이름을 읽는다.", () => {
+    const spec = parseDnsSpec({
+      zoneName: "thanksletter.com",
+      loadBalancer: "public",
+      distribution: "web",
+      records: ["dev.thanksletter.com"],
+    });
+
+    assert.equal(spec.distribution, "web");
   });
 
   it("영역 밖의 도메인이면 오류가 발생한다.", () => {

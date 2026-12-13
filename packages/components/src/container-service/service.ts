@@ -67,6 +67,11 @@ export function logGroupName(serviceName: string): string {
   return `${LOG_GROUP_PREFIX}${serviceName}`;
 }
 
+export interface OriginVerify {
+  header: string;
+  token: pulumi.Input<string>;
+}
+
 export interface FargateServiceArgs
   extends Omit<ServiceSpec, "repository" | "loadBalancer" | "subnetGroup" | "environments">,
     ServiceEnvironmentSpec {
@@ -81,6 +86,7 @@ export interface FargateServiceArgs
   repositoryUrl: pulumi.Input<string>;
   initialImageTag: string;
   containerPort: pulumi.Input<number>;
+  originVerify: OriginVerify | null;
 }
 
 export class FargateService extends pulumi.ComponentResource {
@@ -223,7 +229,12 @@ export class FargateService extends pulumi.ComponentResource {
       {
         listenerArn: args.listenerArn,
         priority: args.listenerPriority,
-        conditions: [{ hostHeader: { values: args.hosts } }],
+        conditions: [
+          { hostHeader: { values: args.hosts } },
+          ...(args.originVerify === null
+            ? []
+            : [{ httpHeader: { httpHeaderName: args.originVerify.header, values: [args.originVerify.token] } }]),
+        ],
         actions: [{ type: FORWARD_ACTION, targetGroupArn: this.targetGroup.arn }],
         tags: { Name: `${args.serviceName}-rule` },
       },

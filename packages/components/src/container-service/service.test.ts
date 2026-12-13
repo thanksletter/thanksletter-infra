@@ -33,6 +33,7 @@ const ARGS: FargateServiceArgs = {
   hosts: ["dev.thanksletter.com"],
   listenerPriority: 100,
   protect: false,
+  originVerify: null,
 };
 
 describe("Fargate 서비스", () => {
@@ -331,6 +332,20 @@ describe("Fargate 서비스", () => {
       const conditions = await valueOf(web.listenerRule.conditions);
 
       assert.deepEqual(conditions, [{ hostHeader: { values: ["dev.thanksletter.com"] } }]);
+    });
+
+    it("CloudFront 확인 헤더가 있으면 헤더 값이 맞는 요청만 전달한다.", async () => {
+      const web = new FargateService("rule-origin-verify", {
+        ...ARGS,
+        originVerify: { header: "X-Origin-Verify", token: "token-1234" },
+      });
+
+      const conditions = await valueOf(web.listenerRule.conditions);
+
+      assert.deepEqual(conditions, [
+        { hostHeader: { values: ["dev.thanksletter.com"] } },
+        { httpHeader: { httpHeaderName: "X-Origin-Verify", values: ["token-1234"] } },
+      ]);
     });
 
     it("서비스 대상 그룹으로 전달한다.", async () => {
