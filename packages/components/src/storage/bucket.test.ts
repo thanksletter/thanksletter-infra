@@ -151,7 +151,7 @@ describe("S3 버킷 컴포넌트", () => {
     });
   });
 
-  it("HTTPS가 아닌 요청을 모두 거부하는 정책을 연결한다.", async () => {
+  it("HTTPS가 아닌 요청과 TLS 1.2 미만 요청을 모두 거부하는 정책을 연결한다.", async () => {
     const created = await createBucket("bucket-policy", ARGS);
 
     assert.deepEqual(JSON.parse(String(only(created, POLICY_TYPE).policy)), {
@@ -167,6 +167,17 @@ describe("S3 버킷 컴포넌트", () => {
             "arn:aws:s3:::thanksletter-pulumi-state/*",
           ],
           Condition: { Bool: { "aws:SecureTransport": "false" } },
+        },
+        {
+          Sid: "DenyOutdatedTls",
+          Effect: "Deny",
+          Principal: "*",
+          Action: "s3:*",
+          Resource: [
+            "arn:aws:s3:::thanksletter-pulumi-state",
+            "arn:aws:s3:::thanksletter-pulumi-state/*",
+          ],
+          Condition: { NumericLessThan: { "s3:TlsVersion": 1.2 } },
         },
       ],
     });

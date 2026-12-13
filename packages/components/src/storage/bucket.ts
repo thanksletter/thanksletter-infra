@@ -7,6 +7,8 @@ const OBJECT_OWNERSHIP = "BucketOwnerEnforced";
 const VERSIONING_STATUS = { enabled: "Enabled", suspended: "Suspended" } as const;
 const POLICY_VERSION = "2012-10-17";
 const DENY_INSECURE_TRANSPORT = "DenyInsecureTransport";
+const DENY_OUTDATED_TLS = "DenyOutdatedTls";
+const MIN_TLS_VERSION = 1.2;
 const LIFECYCLE_RULE_ID = "noncurrent-versions";
 const LIFECYCLE_RULE_STATUS = "Enabled";
 const ABORT_INCOMPLETE_UPLOAD_DAYS = 7;
@@ -110,6 +112,14 @@ export class Bucket extends pulumi.ComponentResource {
               Action: "s3:*",
               Resource: [bucket.arn, pulumi.interpolate`${bucket.arn}/*`],
               Condition: { Bool: { "aws:SecureTransport": "false" } },
+            },
+            {
+              Sid: DENY_OUTDATED_TLS,
+              Effect: "Deny",
+              Principal: "*",
+              Action: "s3:*",
+              Resource: [bucket.arn, pulumi.interpolate`${bucket.arn}/*`],
+              Condition: { NumericLessThan: { "s3:TlsVersion": MIN_TLS_VERSION } },
             },
           ],
         }),
