@@ -12,6 +12,7 @@ const ARGS: GithubActionsRoleArgs = {
   providerArn: PROVIDER_ARN,
   repository: "thanksletter/thanksletter-infra",
   branches: ["main"],
+  environments: [],
   managedPolicies: ["AdministratorAccess"],
   maxSessionHours: 1,
   protect: false,
@@ -85,6 +86,31 @@ describe("GitHub Actions 역할", () => {
 
         assert.deepEqual(policy.Statement[0].Condition.StringEquals[SUBJECT_KEY], [
           "repo:thanksletter/thanksletter-infra:ref:refs/heads/main",
+        ]);
+      });
+    });
+
+    describe("환경만 지정하면", () => {
+      it("지정한 저장소의 해당 환경에서 실행된 작업만 허용한다.", async () => {
+        const deploy = new GithubActionsRole("trust-environment", { ...ARGS, branches: [], environments: ["prod"] });
+
+        const policy: AssumeRolePolicyDocument = JSON.parse(await valueOf(deploy.role.assumeRolePolicy));
+
+        assert.deepEqual(policy.Statement[0].Condition.StringEquals[SUBJECT_KEY], [
+          "repo:thanksletter/thanksletter-infra:environment:prod",
+        ]);
+      });
+    });
+
+    describe("브랜치와 환경을 함께 지정하면", () => {
+      it("브랜치와 환경 조건을 모두 추가한다.", async () => {
+        const deploy = new GithubActionsRole("trust-both", { ...ARGS, environments: ["prod"] });
+
+        const policy: AssumeRolePolicyDocument = JSON.parse(await valueOf(deploy.role.assumeRolePolicy));
+
+        assert.deepEqual(policy.Statement[0].Condition.StringEquals[SUBJECT_KEY], [
+          "repo:thanksletter/thanksletter-infra:ref:refs/heads/main",
+          "repo:thanksletter/thanksletter-infra:environment:prod",
         ]);
       });
     });
