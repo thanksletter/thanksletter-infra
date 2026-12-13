@@ -74,6 +74,21 @@ config:
         - AdministratorAccess
       maxSessionHours: 1
       protect: true
+  thanksletter:services:
+    web:
+      repository: web
+      loadBalancer: public
+      subnetGroup: app
+      healthCheckPath: /healthz
+      cpu: 256
+      memory: 512
+      logRetentionDays: 7
+      environments:
+        dev:
+          desiredCount: 0
+          hosts:
+            - dev.thanksletter.com
+          listenerPriority: 100
   thanksletter:environments:
     dev:
       dns:
@@ -81,4 +96,6 @@ config:
         loadBalancer: public
         records:
           - dev.thanksletter.com
+  thanksletter:containerPorts:
+    secure: v1:CIPuHvsgqelfQF46:0216WpSb+KNR4PhQ3UO+WRbHt2Y2NjurPC35KJBB51Zknaat
 encryptionsalt: v1:LYQQQIwtLUA=:v1:xNcqQciK/QR62BLc:68kDMeDEoaMJ7Nw4DlWon6IWDjlXOA==

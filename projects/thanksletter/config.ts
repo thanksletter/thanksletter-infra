@@ -2,20 +2,26 @@ import * as pulumi from "@pulumi/pulumi";
 import {
   type BucketsSpec,
   type CertificateSpec,
+  type ContainerPortsSpec,
   type EnvironmentsSpec,
   type GithubActionsRolesSpec,
   type LoadBalancersSpec,
   type NetworkSpec,
   type RepositoriesSpec,
+  type ServicesSpec,
   parseBucketsSpec,
   parseCertificateSpec,
+  parseContainerPortsSpec,
   parseEnvironmentsSpec,
   parseGithubActionsRolesSpec,
   parseLoadBalancersSpec,
   parseNetworkSpec,
   parseRepositoriesSpec,
+  parseServicesSpec,
+  validateContainerPortsSpec,
   validateEnvironmentsSpec,
   validateLoadBalancersSpec,
+  validateServicesSpec,
 } from "@thanksletter/components";
 
 export interface ThanksletterConfig {
@@ -26,6 +32,8 @@ export interface ThanksletterConfig {
   buckets: BucketsSpec;
   githubActionsRoles: GithubActionsRolesSpec;
   environments: EnvironmentsSpec;
+  services: ServicesSpec;
+  containerPorts: pulumi.Output<ContainerPortsSpec>;
 }
 
 export function loadThanksletterConfig(): ThanksletterConfig {
@@ -35,13 +43,23 @@ export function loadThanksletterConfig(): ThanksletterConfig {
   validateLoadBalancersSpec(loadBalancers, network);
   const environments = parseEnvironmentsSpec(config.requireObject("environments"));
   validateEnvironmentsSpec(environments, loadBalancers);
+  const certificate = parseCertificateSpec(config.requireObject("certificate"));
+  const repositories = parseRepositoriesSpec(config.requireObject("repositories"));
+  const services = parseServicesSpec(config.requireObject("services"));
+  validateServicesSpec(services, { network, certificate, loadBalancers, repositories, environments });
   return {
     network,
-    certificate: parseCertificateSpec(config.requireObject("certificate")),
+    certificate,
     loadBalancers,
-    repositories: parseRepositoriesSpec(config.requireObject("repositories")),
+    repositories,
     buckets: parseBucketsSpec(config.requireObject("buckets")),
     githubActionsRoles: parseGithubActionsRolesSpec(config.requireObject("githubActionsRoles")),
     environments,
+    services,
+    containerPorts: config.requireSecretObject<unknown>("containerPorts").apply((value) => {
+      const containerPorts = parseContainerPortsSpec(value);
+      validateContainerPortsSpec(containerPorts, services);
+      return containerPorts;
+    }),
   };
 }
