@@ -39,11 +39,22 @@ export function validateEnvironmentsSpec(
   path = "environments",
 ): void {
   const errors = new ConfigErrors();
+  const recordOwners = new Map<string, Env>();
   for (const [env, spec] of specs) {
-    if (spec.dns !== null && !(spec.dns.loadBalancer in loadBalancers)) {
-      errors.add(
-        `${path}.${env}.${ENVIRONMENT_KEY.dns}.loadBalancer: ${spec.dns.loadBalancer} 로드 밸런서가 없습니다.`,
-      );
+    if (spec.dns === null) {
+      continue;
+    }
+    const at = `${path}.${env}.${ENVIRONMENT_KEY.dns}`;
+    if (!(spec.dns.loadBalancer in loadBalancers)) {
+      errors.add(`${at}.loadBalancer: ${spec.dns.loadBalancer} 로드 밸런서가 없습니다.`);
+    }
+    for (const record of spec.dns.records) {
+      const owner = recordOwners.get(record);
+      if (owner !== undefined) {
+        errors.add(`${at}.records: ${record} 레코드는 ${owner} 환경에서 이미 사용합니다.`);
+        continue;
+      }
+      recordOwners.set(record, env);
     }
   }
   errors.throwIfAny(ERROR_TITLE);
