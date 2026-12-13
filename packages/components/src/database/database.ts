@@ -94,6 +94,17 @@ export class Database extends pulumi.ComponentResource {
         },
         child,
       );
+      new aws.vpc.SecurityGroupEgressRule(
+        `${name}-client-out-${index}`,
+        {
+          securityGroupId: clientSecurityGroupId,
+          referencedSecurityGroupId: securityGroup.id,
+          ipProtocol: TCP_PROTOCOL,
+          fromPort: args.port,
+          toPort: args.port,
+        },
+        child,
+      );
     });
 
     const instance = new aws.rds.Instance(

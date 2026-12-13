@@ -8,6 +8,7 @@ const SUBNET_GROUP_TYPE = "aws:rds/subnetGroup:SubnetGroup";
 const PARAMETER_GROUP_TYPE = "aws:rds/parameterGroup:ParameterGroup";
 const LOG_GROUP_TYPE = "aws:cloudwatch/logGroup:LogGroup";
 const INGRESS_RULE_TYPE = "aws:vpc/securityGroupIngressRule:SecurityGroupIngressRule";
+const EGRESS_RULE_TYPE = "aws:vpc/securityGroupEgressRule:SecurityGroupEgressRule";
 
 const ARGS: DatabaseArgs = {
   identifier: "thanksletter-main",
@@ -35,6 +36,7 @@ interface Created {
   parameterGroup: MockInputs;
   logGroups: MockInputs[];
   ingressRules: MockInputs[];
+  egressRules: MockInputs[];
 }
 
 async function createDatabase(name: string, args: DatabaseArgs = ARGS): Promise<Created> {
@@ -47,6 +49,7 @@ async function createDatabase(name: string, args: DatabaseArgs = ARGS): Promise<
     parameterGroup: recorder.inputsOf(PARAMETER_GROUP_TYPE)[0],
     logGroups: recorder.inputsOf(LOG_GROUP_TYPE),
     ingressRules: recorder.inputsOf(INGRESS_RULE_TYPE),
+    egressRules: recorder.inputsOf(EGRESS_RULE_TYPE),
   };
 }
 
@@ -217,6 +220,30 @@ describe("데이터베이스", () => {
 
       assert.deepEqual([ingressRules[0].fromPort, ingressRules[0].toPort], [13306, 13306]);
     });
+
+    it("보안 그룹마다 데이터베이스로 나가는 규칙을 생성한다.", async () => {
+      const { egressRules } = await createDatabase("db-client-egress");
+
+      assert.equal(egressRules.length, 2);
+    });
+
+    it("접속하는 보안 그룹에 나가는 규칙을 추가한다.", async () => {
+      const { egressRules } = await createDatabase("db-client-egress-source");
+
+      assert.equal(egressRules[0].securityGroupId, "sg-api-dev");
+    });
+
+    it("데이터베이스 보안 그룹으로만 나가는 접속을 허용한다.", async () => {
+      const { egressRules } = await createDatabase("db-client-egress-target");
+
+      assert.equal(egressRules[0].referencedSecurityGroupId, "db-client-egress-target-sg-id");
+    });
+
+    it("데이터베이스 포트로만 나가는 접속을 허용한다.", async () => {
+      const { egressRules } = await createDatabase("db-client-egress-port");
+
+      assert.deepEqual([egressRules[0].fromPort, egressRules[0].toPort], [13306, 13306]);
+    });
   });
 
   describe("접속을 허용할 보안 그룹이 없으면", () => {
@@ -224,6 +251,12 @@ describe("데이터베이스", () => {
       const { ingressRules } = await createDatabase("db-no-clients", { ...ARGS, clientSecurityGroupIds: [] });
 
       assert.equal(ingressRules.length, 0);
+    });
+
+    it("나가는 규칙을 생성하지 않는다.", async () => {
+      const { egressRules } = await createDatabase("db-no-clients-egress", { ...ARGS, clientSecurityGroupIds: [] });
+
+      assert.equal(egressRules.length, 0);
     });
   });
 });
