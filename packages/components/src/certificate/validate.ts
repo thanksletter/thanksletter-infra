@@ -1,3 +1,4 @@
+import { baseDomain, belongsToZone, normalizeDomain } from "../domain";
 import type { CertificateSpec } from "./spec";
 
 const CERTIFICATE_KEY = {
@@ -57,7 +58,7 @@ export function parseCertificateSpec(value: unknown, path = "certificate"): Cert
 }
 
 export function validationDomain(domain: string): string {
-  return domain.startsWith("*.") ? domain.slice(2) : domain;
+  return baseDomain(domain);
 }
 
 function readDomain(value: unknown, path: string, errors: string[]): string | undefined {
@@ -65,7 +66,7 @@ function readDomain(value: unknown, path: string, errors: string[]): string | un
     errors.push(`${path}: 값을 적어야 합니다.`);
     return undefined;
   }
-  return value.toLowerCase();
+  return normalizeDomain(value);
 }
 
 function readDomains(value: unknown, path: string, errors: string[]): string[] {
@@ -76,7 +77,7 @@ function readDomains(value: unknown, path: string, errors: string[]): string[] {
     errors.push(`${path}: 도메인 목록으로 적어야 합니다.`);
     return [];
   }
-  return (value as string[]).map((domain) => domain.toLowerCase());
+  return (value as string[]).map(normalizeDomain);
 }
 
 function readOptionalBoolean(value: unknown, path: string, errors: string[]): boolean | undefined {
@@ -88,9 +89,4 @@ function readOptionalBoolean(value: unknown, path: string, errors: string[]): bo
     return undefined;
   }
   return value;
-}
-
-function belongsToZone(domain: string, zoneName: string): boolean {
-  const base = validationDomain(domain);
-  return base === zoneName || base.endsWith(`.${zoneName}`);
 }
