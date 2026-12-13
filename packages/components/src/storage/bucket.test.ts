@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import * as pulumi from "@pulumi/pulumi";
-import { Bucket, type BucketArgs } from "./bucket";
+import {
+  Bucket,
+  type BucketArgs,
+  type BucketPolicyDocument,
+  type BucketPolicyStatement,
+} from "./bucket";
 
 const BUCKET_TYPE = "aws:s3/bucket:Bucket";
 const PUBLIC_ACCESS_BLOCK_TYPE = "aws:s3/bucketPublicAccessBlock:BucketPublicAccessBlock";
@@ -17,13 +22,23 @@ type Inputs = Record<string, unknown>;
 interface ResourceOptions {
   protect: boolean | undefined;
   retainOnDelete: boolean | undefined;
+  dependsOn: string[];
+}
+
+interface Outputs {
+  arn: string;
+  bucketName: string;
 }
 
 interface Created {
   byType: Map<string, Inputs[]>;
   names: string[];
   options: Map<string, ResourceOptions>;
+  outputs: Outputs;
 }
+
+const BUCKET_ARN = "arn:aws:s3:::thanksletter-pulumi-state";
+const OBJECT_ARN = `${BUCKET_ARN}/*`;
 
 const ARGS: BucketArgs = {
   bucketName: "thanksletter-pulumi-state",
@@ -34,7 +49,13 @@ const ARGS: BucketArgs = {
 };
 
 async function createBucket(name: string, args: BucketArgs): Promise<Created> {
-  const created: Created = { byType: new Map(), names: [], options: new Map() };
+  const created: Created = {
+    byType: new Map(),
+    names: [],
+    options: new Map(),
+    outputs: { arn: "", bucketName: "" },
+  };
+  const pendingDependencies: Promise<void>[] = [];
 
   await pulumi.runtime.setMocks(
     {
@@ -66,20 +87,36 @@ async function createBucket(name: string, args: BucketArgs): Promise<Created> {
   const bucket = new Bucket(name, args, {
     transformations: [
       (resource) => {
-        created.options.set(resource.name, {
+        const options: ResourceOptions = {
           protect: resource.opts.protect,
           retainOnDelete: resource.opts.retainOnDelete,
-        });
+          dependsOn: [],
+        };
+        created.options.set(resource.name, options);
+        const dependsOn = resource.opts.dependsOn;
+        for (const dependency of Array.isArray(dependsOn) ? dependsOn : []) {
+          pendingDependencies.push(
+            new Promise((resolve) => {
+              pulumi.output(dependency).urn.apply((urn) => {
+                options.dependsOn.push(urn.split("::").pop() ?? urn);
+                resolve();
+                return urn;
+              });
+            }),
+          );
+        }
         return undefined;
       },
     ],
   });
-  await pulumi.runtime.serializeProperties(name, {
+  const outputs: Record<string, unknown> = await pulumi.runtime.serializeProperties(name, {
     arn: bucket.arn,
     bucketName: bucket.bucketName,
     policyId: bucket.policyId,
     lifecycleId: bucket.lifecycleId,
   });
+  await Promise.all(pendingDependencies);
+  created.outputs = { arn: String(outputs.arn), bucketName: String(outputs.bucketName) };
   return created;
 }
 
@@ -89,133 +126,250 @@ function only(created: Created, type: string): Inputs {
   return items[0];
 }
 
+function policyOf(created: Created): BucketPolicyDocument {
+  return JSON.parse(String(only(created, POLICY_TYPE).policy));
+}
+
+function statement(policy: BucketPolicyDocument, sid: string): BucketPolicyStatement {
+  const found = policy.Statement.find((item) => item.Sid === sid);
+  assert.ok(found, `${sid} 정책 문장이 있어야 합니다.`);
+  return found;
+}
+
+const CHILD_TYPES = [
+  PUBLIC_ACCESS_BLOCK_TYPE,
+  OWNERSHIP_TYPE,
+  VERSIONING_TYPE,
+  LIFECYCLE_TYPE,
+  ENCRYPTION_TYPE,
+  POLICY_TYPE,
+];
+const PUBLIC_ACCESS_FLAGS = [
+  "blockPublicAcls",
+  "ignorePublicAcls",
+  "blockPublicPolicy",
+  "restrictPublicBuckets",
+];
+const STATEMENT_IDS = ["DenyInsecureTransport", "DenyOutdatedTls"];
 describe("S3 버킷 컴포넌트", () => {
-  it("지정한 이름으로 버킷을 생성하고 객체가 남아 있으면 삭제를 막는다.", async () => {
-    const created = await createBucket("bucket-name", ARGS);
-    const bucket = only(created, BUCKET_TYPE);
+  describe("버킷", () => {
+    it("지정한 이름으로 버킷을 생성한다.", async () => {
+      const created = await createBucket("bucket-name", ARGS);
 
-    assert.equal(bucket.bucket, "thanksletter-pulumi-state");
-    assert.equal(bucket.forceDestroy, false);
-  });
-
-  it("퍼블릭 접근을 모두 차단하고 ACL을 비활성화한다.", async () => {
-    const created = await createBucket("bucket-public", ARGS);
-
-    assert.deepEqual(only(created, PUBLIC_ACCESS_BLOCK_TYPE), {
-      bucket: "thanksletter-pulumi-state",
-      blockPublicAcls: true,
-      ignorePublicAcls: true,
-      blockPublicPolicy: true,
-      restrictPublicBuckets: true,
+      assert.equal(only(created, BUCKET_TYPE).bucket, "thanksletter-pulumi-state");
     });
-    assert.deepEqual(only(created, OWNERSHIP_TYPE).rule, { objectOwnership: "BucketOwnerEnforced" });
-  });
 
-  it("기본 암호화를 적용한다.", async () => {
-    const created = await createBucket("bucket-encryption", ARGS);
+    it("객체가 남아 있으면 버킷 삭제를 막는다.", async () => {
+      const created = await createBucket("bucket-force-destroy", ARGS);
 
-    assert.deepEqual(only(created, ENCRYPTION_TYPE).rules, [
-      { applyServerSideEncryptionByDefault: { sseAlgorithm: "AES256" }, bucketKeyEnabled: true },
-    ]);
-  });
+      assert.equal(only(created, BUCKET_TYPE).forceDestroy, false);
+    });
 
-  it("설정에 따라 버전 관리를 활성화하거나 일시 중지한다.", async () => {
-    const enabled = await createBucket("bucket-versioning-on", ARGS);
-    assert.deepEqual(only(enabled, VERSIONING_TYPE).versioningConfiguration, { status: "Enabled" });
-  });
+    it("버킷 이름 태그에 컴포넌트 이름을 사용한다.", async () => {
+      const created = await createBucket("bucket-tags", ARGS);
 
-  it("버전 관리를 비활성화하면 일시 중지 상태로 지정한다.", async () => {
-    const suspended = await createBucket("bucket-versioning-off", { ...ARGS, versioning: false });
-    assert.deepEqual(only(suspended, VERSIONING_TYPE).versioningConfiguration, {
-      status: "Suspended",
+      assert.deepEqual(only(created, BUCKET_TYPE).tags, { Name: "bucket-tags" });
+    });
+
+    it("버킷 ARN과 이름을 출력값으로 반환한다.", async () => {
+      const created = await createBucket("bucket-outputs", ARGS);
+
+      assert.deepEqual(created.outputs, { arn: BUCKET_ARN, bucketName: "thanksletter-pulumi-state" });
+    });
+
+    it("모든 하위 설정을 생성한 버킷에 연결한다.", async () => {
+      const created = await createBucket("bucket-children", ARGS);
+
+      for (const type of CHILD_TYPES) {
+        assert.equal(only(created, type).bucket, "thanksletter-pulumi-state", type);
+      }
     });
   });
 
-  it("이전 버전을 지정한 일수 뒤 삭제하되 최근 버전은 지정한 개수만큼 유지하고, 끊긴 업로드는 7일 뒤 삭제한다.", async () => {
-    const created = await createBucket("bucket-lifecycle", {
-      ...ARGS,
-      noncurrentVersions: { expireDays: 45, keep: 3 },
-    });
+  describe("퍼블릭 접근", () => {
+    for (const flag of PUBLIC_ACCESS_FLAGS) {
+      it(`퍼블릭 접근 차단의 ${flag}를 활성화한다.`, async () => {
+        const created = await createBucket(`bucket-public-${flag.toLowerCase()}`, ARGS);
 
-    assert.deepEqual(only(created, LIFECYCLE_TYPE), {
-      bucket: "thanksletter-pulumi-state",
-      rules: [
-        {
-          id: "noncurrent-versions",
-          status: "Enabled",
-          filter: {},
-          noncurrentVersionExpiration: { noncurrentDays: 45, newerNoncurrentVersions: 3 },
-          abortIncompleteMultipartUpload: { daysAfterInitiation: 7 },
-        },
-      ],
-    });
-  });
-
-  it("HTTPS가 아닌 요청과 TLS 1.2 미만 요청을 모두 거부하는 정책을 연결한다.", async () => {
-    const created = await createBucket("bucket-policy", ARGS);
-
-    assert.deepEqual(JSON.parse(String(only(created, POLICY_TYPE).policy)), {
-      Version: "2012-10-17",
-      Statement: [
-        {
-          Sid: "DenyInsecureTransport",
-          Effect: "Deny",
-          Principal: "*",
-          Action: "s3:*",
-          Resource: [
-            "arn:aws:s3:::thanksletter-pulumi-state",
-            "arn:aws:s3:::thanksletter-pulumi-state/*",
-          ],
-          Condition: { Bool: { "aws:SecureTransport": "false" } },
-        },
-        {
-          Sid: "DenyOutdatedTls",
-          Effect: "Deny",
-          Principal: "*",
-          Action: "s3:*",
-          Resource: [
-            "arn:aws:s3:::thanksletter-pulumi-state",
-            "arn:aws:s3:::thanksletter-pulumi-state/*",
-          ],
-          Condition: { NumericLessThan: { "s3:TlsVersion": 1.2 } },
-        },
-      ],
-    });
-  });
-
-  it("하위 리소스 이름에 컴포넌트 이름을 접두사로 사용한다.", async () => {
-    const created = await createBucket("bucket-names", ARGS);
-
-    assert.deepEqual(created.names.sort(), [
-      "bucket-names",
-      "bucket-names-encryption",
-      "bucket-names-lifecycle",
-      "bucket-names-ownership",
-      "bucket-names-public-access-block",
-      "bucket-names-tls-policy",
-      "bucket-names-versioning",
-    ]);
-  });
-
-  it("삭제 보호와 삭제 시 보존을 모든 하위 리소스에 적용한다.", async () => {
-    const created = await createBucket("bucket-kept", {
-      ...ARGS,
-      protect: true,
-      retainOnDelete: true,
-    });
-
-    assert.equal(created.options.size, 7);
-    for (const [name, options] of created.options) {
-      assert.deepEqual(options, { protect: true, retainOnDelete: true }, name);
+        assert.equal(only(created, PUBLIC_ACCESS_BLOCK_TYPE)[flag], true);
+      });
     }
+
+    it("객체 소유권을 버킷 소유자로 고정해 ACL을 비활성화한다.", async () => {
+      const created = await createBucket("bucket-ownership", ARGS);
+
+      assert.deepEqual(only(created, OWNERSHIP_TYPE).rule, { objectOwnership: "BucketOwnerEnforced" });
+    });
   });
 
-  it("삭제 보호와 삭제 시 보존을 비활성화하면 하위 리소스에도 적용하지 않는다.", async () => {
-    const created = await createBucket("bucket-unkept", ARGS);
+  describe("암호화", () => {
+    it("기본 암호화에 AES256을 사용한다.", async () => {
+      const created = await createBucket("bucket-encryption-algorithm", ARGS);
+      const [rule] = only(created, ENCRYPTION_TYPE).rules as Inputs[];
 
-    assert.equal(created.options.size, 7);
-    for (const [name, options] of created.options) {
-      assert.deepEqual(options, { protect: false, retainOnDelete: false }, name);
+      assert.deepEqual(rule.applyServerSideEncryptionByDefault, { sseAlgorithm: "AES256" });
+    });
+
+    it("버킷 키를 활성화한다.", async () => {
+      const created = await createBucket("bucket-encryption-key", ARGS);
+      const [rule] = only(created, ENCRYPTION_TYPE).rules as Inputs[];
+
+      assert.equal(rule.bucketKeyEnabled, true);
+    });
+  });
+
+  describe("버전 관리", () => {
+    it("버전 관리를 활성화하면 활성화 상태로 지정한다.", async () => {
+      const created = await createBucket("bucket-versioning-on", ARGS);
+
+      assert.deepEqual(only(created, VERSIONING_TYPE).versioningConfiguration, { status: "Enabled" });
+    });
+
+    it("버전 관리를 비활성화하면 일시 중지 상태로 지정한다.", async () => {
+      const created = await createBucket("bucket-versioning-off", { ...ARGS, versioning: false });
+
+      assert.deepEqual(only(created, VERSIONING_TYPE).versioningConfiguration, {
+        status: "Suspended",
+      });
+    });
+  });
+
+  describe("수명 주기", () => {
+    const LIFECYCLE_ARGS: BucketArgs = { ...ARGS, noncurrentVersions: { expireDays: 45, keep: 3 } };
+
+    async function lifecycleRule(name: string): Promise<Inputs> {
+      const created = await createBucket(name, LIFECYCLE_ARGS);
+      const rules = only(created, LIFECYCLE_TYPE).rules as Inputs[];
+      assert.equal(rules.length, 1);
+      return rules[0];
     }
+
+    it("버킷의 모든 객체에 규칙을 활성화 상태로 적용한다.", async () => {
+      const rule = await lifecycleRule("bucket-lifecycle-scope");
+
+      assert.equal(rule.id, "noncurrent-versions");
+      assert.equal(rule.status, "Enabled");
+      assert.deepEqual(rule.filter, {});
+    });
+
+    it("이전 버전을 지정한 일수 뒤 삭제한다.", async () => {
+      const rule = await lifecycleRule("bucket-lifecycle-days");
+
+      assert.equal((rule.noncurrentVersionExpiration as Inputs).noncurrentDays, 45);
+    });
+
+    it("최근 이전 버전은 지정한 개수만큼 유지한다.", async () => {
+      const rule = await lifecycleRule("bucket-lifecycle-keep");
+
+      assert.equal((rule.noncurrentVersionExpiration as Inputs).newerNoncurrentVersions, 3);
+    });
+
+    it("중단된 업로드는 7일 뒤 삭제한다.", async () => {
+      const rule = await lifecycleRule("bucket-lifecycle-upload");
+
+      assert.deepEqual(rule.abortIncompleteMultipartUpload, { daysAfterInitiation: 7 });
+    });
+
+    it("버전 관리를 적용한 뒤 수명 주기 규칙을 적용한다.", async () => {
+      const created = await createBucket("bucket-lifecycle-order", ARGS);
+
+      assert.deepEqual(created.options.get("bucket-lifecycle-order-lifecycle")?.dependsOn, [
+        "bucket-lifecycle-order-versioning",
+      ]);
+    });
+  });
+
+  describe("버킷 정책", () => {
+    it("정책 버전을 2012-10-17로 지정한다.", async () => {
+      const policy = policyOf(await createBucket("bucket-policy-version", ARGS));
+
+      assert.equal(policy.Version, "2012-10-17");
+    });
+
+    it("HTTPS가 아닌 요청과 TLS 1.2 미만 요청을 거부하는 문장만 연결한다.", async () => {
+      const policy = policyOf(await createBucket("bucket-policy-statements", ARGS));
+
+      assert.deepEqual(
+        policy.Statement.map((item) => item.Sid),
+        STATEMENT_IDS,
+      );
+    });
+
+    for (const sid of STATEMENT_IDS) {
+      it(`${sid} 문장은 모든 주체의 모든 S3 동작을 거부한다.`, async () => {
+        const policy = policyOf(await createBucket(`bucket-policy-deny-${sid.toLowerCase()}`, ARGS));
+        const found = statement(policy, sid);
+
+        assert.equal(found.Effect, "Deny");
+        assert.equal(found.Principal, "*");
+        assert.equal(found.Action, "s3:*");
+      });
+
+      it(`${sid} 문장은 버킷과 버킷 안의 모든 객체에 적용한다.`, async () => {
+        const policy = policyOf(await createBucket(`bucket-policy-resource-${sid.toLowerCase()}`, ARGS));
+
+        assert.deepEqual(statement(policy, sid).Resource, [BUCKET_ARN, OBJECT_ARN]);
+      });
+    }
+
+    it("DenyInsecureTransport 문장은 HTTPS가 아닌 요청을 조건으로 사용한다.", async () => {
+      const policy = policyOf(await createBucket("bucket-policy-transport", ARGS));
+
+      assert.deepEqual(statement(policy, "DenyInsecureTransport").Condition, {
+        Bool: { "aws:SecureTransport": "false" },
+      });
+    });
+
+    it("DenyOutdatedTls 문장은 TLS 1.2 미만 요청을 조건으로 사용한다.", async () => {
+      const policy = policyOf(await createBucket("bucket-policy-tls", ARGS));
+
+      assert.deepEqual(statement(policy, "DenyOutdatedTls").Condition, {
+        NumericLessThan: { "s3:TlsVersion": 1.2 },
+      });
+    });
+
+    it("퍼블릭 접근 차단을 적용한 뒤 정책을 연결한다.", async () => {
+      const created = await createBucket("bucket-policy-order", ARGS);
+
+      assert.deepEqual(created.options.get("bucket-policy-order-tls-policy")?.dependsOn, [
+        "bucket-policy-order-public-access-block",
+      ]);
+    });
+  });
+
+  describe("리소스 옵션", () => {
+    it("하위 리소스 이름에 컴포넌트 이름을 접두사로 사용한다.", async () => {
+      const created = await createBucket("bucket-names", ARGS);
+
+      assert.deepEqual(created.names.sort(), [
+        "bucket-names",
+        "bucket-names-encryption",
+        "bucket-names-lifecycle",
+        "bucket-names-ownership",
+        "bucket-names-public-access-block",
+        "bucket-names-tls-policy",
+        "bucket-names-versioning",
+      ]);
+    });
+
+    it("삭제 보호와 삭제 시 보존을 모든 하위 리소스에 적용한다.", async () => {
+      const created = await createBucket("bucket-kept", { ...ARGS, protect: true, retainOnDelete: true });
+
+      assert.equal(created.options.size, 7);
+      for (const [name, options] of created.options) {
+        assert.equal(options.protect, true, name);
+        assert.equal(options.retainOnDelete, true, name);
+      }
+    });
+
+    it("삭제 보호와 삭제 시 보존을 비활성화하면 하위 리소스에도 적용하지 않는다.", async () => {
+      const created = await createBucket("bucket-unkept", ARGS);
+
+      assert.equal(created.options.size, 7);
+      for (const [name, options] of created.options) {
+        assert.equal(options.protect, false, name);
+        assert.equal(options.retainOnDelete, false, name);
+      }
+    });
   });
 });

@@ -13,6 +13,48 @@ const LIFECYCLE_RULE_ID = "noncurrent-versions";
 const LIFECYCLE_RULE_STATUS = "Enabled";
 const ABORT_INCOMPLETE_UPLOAD_DAYS = 7;
 
+export type BucketPolicyCondition =
+  | { Bool: { "aws:SecureTransport": "false" } }
+  | { NumericLessThan: { "s3:TlsVersion": number } };
+
+export interface BucketPolicyStatement {
+  Sid: string;
+  Effect: "Deny";
+  Principal: "*";
+  Action: "s3:*";
+  Resource: string[];
+  Condition: BucketPolicyCondition;
+}
+
+export interface BucketPolicyDocument {
+  Version: typeof POLICY_VERSION;
+  Statement: BucketPolicyStatement[];
+}
+
+function denyStatement(sid: string, bucketArn: string, condition: BucketPolicyCondition): BucketPolicyStatement {
+  return {
+    Sid: sid,
+    Effect: "Deny",
+    Principal: "*",
+    Action: "s3:*",
+    Resource: [bucketArn, `${bucketArn}/*`],
+    Condition: condition,
+  };
+}
+
+export function bucketPolicyDocument(bucketArn: string): string {
+  const document: BucketPolicyDocument = {
+    Version: POLICY_VERSION,
+    Statement: [
+      denyStatement(DENY_INSECURE_TRANSPORT, bucketArn, { Bool: { "aws:SecureTransport": "false" } }),
+      denyStatement(DENY_OUTDATED_TLS, bucketArn, {
+        NumericLessThan: { "s3:TlsVersion": MIN_TLS_VERSION },
+      }),
+    ],
+  };
+  return JSON.stringify(document);
+}
+
 export interface BucketArgs extends BucketSpec {
   bucketName: string;
 }
@@ -102,27 +144,7 @@ export class Bucket extends pulumi.ComponentResource {
       `${name}-tls-policy`,
       {
         bucket: bucket.id,
-        policy: pulumi.jsonStringify({
-          Version: POLICY_VERSION,
-          Statement: [
-            {
-              Sid: DENY_INSECURE_TRANSPORT,
-              Effect: "Deny",
-              Principal: "*",
-              Action: "s3:*",
-              Resource: [bucket.arn, pulumi.interpolate`${bucket.arn}/*`],
-              Condition: { Bool: { "aws:SecureTransport": "false" } },
-            },
-            {
-              Sid: DENY_OUTDATED_TLS,
-              Effect: "Deny",
-              Principal: "*",
-              Action: "s3:*",
-              Resource: [bucket.arn, pulumi.interpolate`${bucket.arn}/*`],
-              Condition: { NumericLessThan: { "s3:TlsVersion": MIN_TLS_VERSION } },
-            },
-          ],
-        }),
+        policy: bucket.arn.apply(bucketPolicyDocument),
       },
       { ...kept, dependsOn: [publicAccessBlock] },
     );
