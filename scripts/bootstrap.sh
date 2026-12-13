@@ -60,8 +60,6 @@ init_stack() {
   fi
 }
 
-init_stack projects/shared main
-init_stack projects/app dev
-init_stack projects/app prod
+init_stack projects/thanksletter main
 
-echo "준비 완료. npm run preview:shared 로 생성될 리소스를 확인할 수 있습니다."
+echo "준비 완료. npm run preview:main 로 생성될 리소스를 확인할 수 있습니다."

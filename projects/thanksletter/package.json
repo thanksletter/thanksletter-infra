@@ -1,5 +1,5 @@
 {
-  "name": "thanksletter-app",
+  "name": "thanksletter",
   "private": true,
   "main": "index.ts",
   "scripts": {

@@ -3,9 +3,8 @@ config:
   aws:defaultTags:
     tags:
       Project: thanksletter
-      Environment: shared
       ManagedBy: pulumi
-  thanksletter-shared:network:
+  thanksletter:network:
     vpcCidr: 10.0.0.0/16
     natGateways: single
     natGatewayAz: ap-northeast-2a
@@ -32,16 +31,23 @@ config:
             cidr: 10.0.21.0/24
           - az: ap-northeast-2c
             cidr: 10.0.22.0/24
-  thanksletter-shared:certificate:
+  thanksletter:certificate:
     zoneName: thanksletter.com
     domainName: thanksletter.com
     protect: true
     subjectAlternativeNames:
       - "*.thanksletter.com"
-  thanksletter-shared:loadBalancers:
+  thanksletter:loadBalancers:
     public:
       scheme: internet-facing
       subnetGroup: public
       idleTimeout: 120
       protect: false
+  thanksletter:environments:
+    dev:
+      dns:
+        zoneName: thanksletter.com
+        loadBalancer: public
+        records:
+          - dev.thanksletter.com
 encryptionsalt: v1:LYQQQIwtLUA=:v1:xNcqQciK/QR62BLc:68kDMeDEoaMJ7Nw4DlWon6IWDjlXOA==

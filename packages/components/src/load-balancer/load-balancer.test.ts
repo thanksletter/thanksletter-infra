@@ -86,7 +86,7 @@ async function createLoadBalancer(
         throw new Error(`예상하지 않은 조회가 실행되었습니다: ${call.token}`);
       },
     },
-    "thanksletter-shared",
+    "thanksletter",
     "main",
     false,
   );

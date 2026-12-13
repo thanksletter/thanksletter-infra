@@ -1,0 +1,57 @@
+import * as pulumi from "@pulumi/pulumi";
+import {
+  AliasRecords,
+  Certificate,
+  envName,
+  LoadBalancer,
+  Network,
+  resourceName,
+} from "@thanksletter/components";
+import { loadThanksletterConfig } from "./config";
+
+const config = loadThanksletterConfig();
+
+const network = new Network(resourceName("network"), config.network);
+const certificate = new Certificate(resourceName("certificate"), config.certificate);
+const loadBalancers = new Map(
+  Object.entries(config.loadBalancers).map(([key, spec]) => [
+    key,
+    new LoadBalancer(resourceName(`alb-${key}`), {
+      ...spec,
+      vpcId: network.vpcId,
+      vpcCidr: config.network.vpcCidr,
+      subnetIds: Object.values(network.subnetIds[spec.subnetGroup]),
+      certificateArn: certificate.certificateArn,
+    }),
+  ]),
+);
+
+function requireLoadBalancer(key: string): LoadBalancer {
+  const loadBalancer = loadBalancers.get(key);
+  if (loadBalancer === undefined) {
+    throw new Error(`${key} 로드 밸런서가 없습니다.`);
+  }
+  return loadBalancer;
+}
+
+const environmentRecords = [...config.environments].flatMap(([env, spec]) => {
+  if (spec.dns === null) {
+    return [];
+  }
+  const target = requireLoadBalancer(spec.dns.loadBalancer);
+  const records = new AliasRecords(envName(env, "dns"), {
+    zoneName: spec.dns.zoneName,
+    records: spec.dns.records,
+    target: { dnsName: target.dnsName, zoneId: target.zoneId },
+  });
+  return [[env, records.fqdns] as const];
+});
+
+export const vpcId = network.vpcId;
+export const subnetIds = network.subnetIds;
+export const natGatewayIds = network.natGatewayIds;
+export const certificateArn = pulumi.secret(certificate.certificateArn);
+export const loadBalancerDnsNames = Object.fromEntries(
+  [...loadBalancers].map(([key, loadBalancer]) => [key, loadBalancer.dnsName]),
+);
+export const domains = Object.fromEntries(environmentRecords);
