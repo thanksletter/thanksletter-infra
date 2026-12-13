@@ -1,6 +1,5 @@
-import { LOG_RETENTION_DAYS } from "../container-service";
 import type { DistributionsSpec } from "../distribution";
-import { ConfigErrors, FieldReader, isFields, readNamedEntries } from "../validation";
+import { ConfigErrors, FieldReader, parseNamedSpecs, readLogRetentionDays } from "../validation";
 import {
   MANAGED_RULE_GROUPS,
   type ManagedRuleSpec,
@@ -15,7 +14,6 @@ import {
 const ERROR_TITLE = "WAF 설정이 올바르지 않습니다";
 const DEFAULT_ACTION: RuleAction = "count";
 const DEFAULT_WINDOW_SECONDS = 300;
-const DEFAULT_LOG_RETENTION_DAYS = 7;
 const DEFAULT_PROTECT = false;
 const MIN_MANAGED_RULES = 1;
 const MIN_DISTRIBUTIONS = 1;
@@ -102,32 +100,14 @@ function parseRateLimit(value: unknown, path: string, errors: ConfigErrors): Rat
   };
 }
 
-function parseLogRetentionDays(reader: FieldReader): number {
-  const days = reader.integer(WEB_ACL_KEY.logRetentionDays, { ...ANY_INTEGER, fallback: DEFAULT_LOG_RETENTION_DAYS });
-  if (!LOG_RETENTION_DAYS.includes(days)) {
-    reader.errors.add(`${reader.at(WEB_ACL_KEY.logRetentionDays)}: ${LOG_RETENTION_DAYS.join(", ")} 중 하나여야 합니다.`);
-  }
-  return days;
-}
-
 export function parseWebAclsSpec(value: unknown, path = "webAcls"): WebAclsSpec {
-  const errors = new ConfigErrors();
-  const specs: WebAclsSpec = {};
-  for (const [name, entry] of readNamedEntries(value, path, errors)) {
-    const reader = FieldReader.of(entry, `${path}.${name}`, WEB_ACL_KEYS, errors);
-    if (reader === null || !isFields(entry)) {
-      continue;
-    }
-    specs[name] = {
-      distributions: parseDistributions(reader),
-      managedRules: parseManagedRules(reader),
-      rateLimit: parseRateLimit(entry[WEB_ACL_KEY.rateLimit], reader.at(WEB_ACL_KEY.rateLimit), errors),
-      logRetentionDays: parseLogRetentionDays(reader),
-      protect: reader.boolean(WEB_ACL_KEY.protect, DEFAULT_PROTECT),
-    };
-  }
-  errors.throwIfAny(ERROR_TITLE);
-  return specs;
+  return parseNamedSpecs(value, path, WEB_ACL_KEYS, ERROR_TITLE, (reader, entry) => ({
+    distributions: parseDistributions(reader),
+    managedRules: parseManagedRules(reader),
+    rateLimit: parseRateLimit(entry[WEB_ACL_KEY.rateLimit], reader.at(WEB_ACL_KEY.rateLimit), reader.errors),
+    logRetentionDays: readLogRetentionDays(reader, WEB_ACL_KEY.logRetentionDays),
+    protect: reader.boolean(WEB_ACL_KEY.protect, DEFAULT_PROTECT),
+  }));
 }
 
 export function validateWebAclsSpec(specs: WebAclsSpec, distributions: DistributionsSpec, path = "webAcls"): void {

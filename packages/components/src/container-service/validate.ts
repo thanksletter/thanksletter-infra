@@ -5,7 +5,7 @@ import { ENVS, type Env, isEnv } from "../env";
 import type { EnvironmentsSpec } from "../environment";
 import type { LoadBalancersSpec } from "../load-balancer";
 import type { NetworkSpec } from "../network";
-import { ConfigErrors, FieldReader, isFields, readNamedEntries } from "../validation";
+import { ConfigErrors, FieldReader, parseNamedSpecs, readLogRetentionDays, readNamedEntries } from "../validation";
 import type { ContainerPortsSpec, ServiceEnvironmentSpec, ServicesSpec, ServiceSpec } from "./spec";
 
 const ERROR_TITLE = "컨테이너 서비스 설정이 올바르지 않습니다";
@@ -13,10 +13,6 @@ const PORTS_ERROR_TITLE = "컨테이너 포트 설정이 올바르지 않습니�
 const CONTAINER_PORT = { min: 1, max: 65535, fallback: 1 };
 const DESIRED_COUNT = { min: 0, max: 10, fallback: 1 };
 const LISTENER_PRIORITY = { min: 1, max: 50000, fallback: 1 };
-const DEFAULT_LOG_RETENTION_DAYS = 7;
-export const LOG_RETENTION_DAYS = [
-  1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653,
-];
 const FARGATE_MEMORY: ReadonlyMap<number, readonly number[]> = new Map([
   [256, [512, 1024, 2048]],
   [512, steps(1024, 4096, 1024)],
@@ -92,14 +88,6 @@ function parseTaskSize(reader: FieldReader): { cpu: number; memory: number } {
   return { cpu, memory };
 }
 
-function parseLogRetentionDays(reader: FieldReader): number {
-  const days = reader.integer(SERVICE_KEY.logRetentionDays, { ...ANY_INTEGER, fallback: DEFAULT_LOG_RETENTION_DAYS });
-  if (!LOG_RETENTION_DAYS.includes(days)) {
-    reader.errors.add(`${reader.at(SERVICE_KEY.logRetentionDays)}: ${LOG_RETENTION_DAYS.join(", ")} 중 하나여야 합니다.`);
-  }
-  return days;
-}
-
 function parseHosts(reader: FieldReader): string[] {
   const at = reader.at(ENVIRONMENT_KEY.hosts);
   const hosts = reader.stringList(ENVIRONMENT_KEY.hosts, MIN_HOSTS).map(normalizeDomain);
@@ -136,26 +124,16 @@ function parseEnvironments(reader: FieldReader, entry: Record<string, unknown>):
 }
 
 export function parseServicesSpec(value: unknown, path = "services"): ServicesSpec {
-  const errors = new ConfigErrors();
-  const specs: ServicesSpec = {};
-  for (const [name, entry] of readNamedEntries(value, path, errors)) {
-    const reader = FieldReader.of(entry, `${path}.${name}`, SERVICE_KEYS, errors);
-    if (reader === null || !isFields(entry)) {
-      continue;
-    }
-    specs[name] = {
-      repository: reader.string(SERVICE_KEY.repository),
-      loadBalancer: reader.string(SERVICE_KEY.loadBalancer),
-      subnetGroup: reader.string(SERVICE_KEY.subnetGroup),
-      healthCheckPath: parseHealthCheckPath(reader),
-      ...parseTaskSize(reader),
-      logRetentionDays: parseLogRetentionDays(reader),
-      environments: parseEnvironments(reader, entry),
-      protect: reader.boolean(SERVICE_KEY.protect, DEFAULT_PROTECT),
-    };
-  }
-  errors.throwIfAny(ERROR_TITLE);
-  return specs;
+  return parseNamedSpecs(value, path, SERVICE_KEYS, ERROR_TITLE, (reader, entry) => ({
+    repository: reader.string(SERVICE_KEY.repository),
+    loadBalancer: reader.string(SERVICE_KEY.loadBalancer),
+    subnetGroup: reader.string(SERVICE_KEY.subnetGroup),
+    healthCheckPath: parseHealthCheckPath(reader),
+    ...parseTaskSize(reader),
+    logRetentionDays: readLogRetentionDays(reader, SERVICE_KEY.logRetentionDays),
+    environments: parseEnvironments(reader, entry),
+    protect: reader.boolean(SERVICE_KEY.protect, DEFAULT_PROTECT),
+  }));
 }
 
 export interface ServiceReferences {
