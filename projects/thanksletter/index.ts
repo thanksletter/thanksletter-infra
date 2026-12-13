@@ -1,9 +1,14 @@
+import * as aws from "@pulumi/aws";
 import * as pulumi from "@pulumi/pulumi";
 import {
   AliasRecords,
   Bucket,
   Certificate,
+  Cluster,
+  type ContainerPortsSpec,
+  type Env,
   envName,
+  FargateService,
   GithubActionsRole,
   GithubOidcProvider,
   LoadBalancer,
@@ -66,6 +71,50 @@ function requireLoadBalancer(key: string): LoadBalancer {
   return loadBalancer;
 }
 
+function requireRepository(key: string): Repository {
+  const repository = repositories.get(key);
+  if (repository === undefined) {
+    throw new Error(`${key} 컨테이너 저장소가 없습니다.`);
+  }
+  return repository;
+}
+
+function requireContainerPort(ports: ContainerPortsSpec, key: string, env: Env): number {
+  const port = ports[key]?.get(env);
+  if (port === undefined) {
+    throw new Error(`${key} 서비스의 ${env} 컨테이너 포트가 없습니다.`);
+  }
+  return port;
+}
+
+const cluster = new Cluster(resourceName("cluster"), {
+  clusterName: resourceName("cluster"),
+  containerInsights: false,
+});
+const region = aws.config.requireRegion();
+const services = Object.entries(config.services).flatMap(([key, spec]) => {
+  const loadBalancer = requireLoadBalancer(spec.loadBalancer);
+  const repository = requireRepository(spec.repository);
+  return [...spec.environments].map(([env, environment]) => {
+    const service = new FargateService(envName(env, key), {
+      ...spec,
+      ...environment,
+      serviceName: envName(env, key),
+      containerName: key,
+      region,
+      clusterArn: cluster.arn,
+      vpcId: network.vpcId,
+      subnetIds: Object.values(network.subnetIds[spec.subnetGroup]),
+      loadBalancerSecurityGroupId: loadBalancer.securityGroupId,
+      listenerArn: loadBalancer.httpsListenerArn,
+      repositoryUrl: repository.repositoryUrl,
+      initialImageTag: `${env}-initial`,
+      containerPort: config.containerPorts.apply((ports) => requireContainerPort(ports, key, env)),
+    });
+    return [envName(env, key), service.taskDefinitionFamily] as const;
+  });
+});
+
 const environmentRecords = [...config.environments].flatMap(([env, spec]) => {
   if (spec.dns === null) {
     return [];
@@ -96,3 +145,5 @@ export const githubActionsRoleArns = pulumi.secret(
   Object.fromEntries([...githubActionsRoles].map(([key, role]) => [key, role.arn])),
 );
 export const domains = Object.fromEntries(environmentRecords);
+export const clusterName = cluster.clusterName;
+export const serviceTaskFamilies = Object.fromEntries(services);
