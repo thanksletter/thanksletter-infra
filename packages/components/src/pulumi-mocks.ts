@@ -45,16 +45,18 @@ export interface RecordOptions {
 }
 
 export class ResourceRecorder {
-  private readonly created: { type: string; name: string; inputs: MockInputs }[] = [];
+  private readonly created: { type: string; inputs: MockInputs }[] = [];
 
-  add(type: string, name: string, inputs: MockInputs): void {
-    this.created.push({ type, name, inputs });
+  add(type: string, inputs: MockInputs): void {
+    this.created.push({ type, inputs });
   }
 
-  inputsOf(type: string, owner: string): MockInputs[] {
-    return this.created
-      .filter((resource) => resource.type === type && (resource.name === owner || resource.name.startsWith(`${owner}-`)))
-      .map((resource) => resource.inputs);
+  async settle(): Promise<void> {
+    await pulumi.runtime.disconnect();
+  }
+
+  inputsOf(type: string): MockInputs[] {
+    return this.created.filter((resource) => resource.type === type).map((resource) => resource.inputs);
   }
 }
 
@@ -67,7 +69,7 @@ export async function recordPulumiMocks(options: RecordOptions = {}): Promise<Re
         if (resource.type.startsWith(COMPONENT_TYPE_PREFIX)) {
           return { id: undefined, state: inputs };
         }
-        recorder.add(resource.type, resource.name, inputs);
+        recorder.add(resource.type, inputs);
         const state = options.state?.(resource.type, resource.name, inputs) ?? {};
         return { id: `${resource.name}-id`, state: { ...inputs, arn: mockArn(resource.name), ...state } };
       },
