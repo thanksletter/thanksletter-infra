@@ -38,4 +38,10 @@ config:
     protect: true
     subjectAlternativeNames:
       - "*.thanksletter.com"
+  thanksletter-shared:loadBalancers:
+    public:
+      scheme: internet-facing
+      subnetGroup: public
+      idleTimeout: 120
+      protect: false
 encryptionsalt: v1:LYQQQIwtLUA=:v1:xNcqQciK/QR62BLc:68kDMeDEoaMJ7Nw4DlWon6IWDjlXOA==

@@ -14,6 +14,7 @@ describe("인증서 설정 검사", () => {
       zoneName: "thanksletter.com",
       domainName: "thanksletter.com",
       subjectAlternativeNames: ["*.thanksletter.com"],
+      protect: false,
     });
   });
 
@@ -60,7 +61,20 @@ describe("인증서 설정 검사", () => {
       zoneName: "thanksletter.com",
       domainName: "thanksletter.com",
       subjectAlternativeNames: ["*.thanksletter.com"],
+      protect: false,
     });
+  });
+
+  it("빈 칸이 있는 도메인 목록이면 설정 오류가 발생한다.", () => {
+    assert.throws(
+      () =>
+        parseCertificateSpec({
+          zoneName: "thanksletter.com",
+          domainName: "thanksletter.com",
+          subjectAlternativeNames: new Array(1),
+        }),
+      /certificate\.subjectAlternativeNames\[0\]/,
+    );
   });
 
   it("삭제 보호 설정을 읽는다.", () => {

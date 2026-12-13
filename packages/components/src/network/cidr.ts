@@ -7,20 +7,20 @@ export interface Ipv4Cidr {
 
 const CIDR_PATTERN = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})\/(\d{1,2})$/;
 
-export function parseCidr(cidr: string): Ipv4Cidr | undefined {
+export function parseCidr(cidr: string): Ipv4Cidr | null {
   const match = CIDR_PATTERN.exec(cidr);
   if (!match) {
-    return undefined;
+    return null;
   }
   const octets = match.slice(1, 5).map(Number);
   const prefix = Number(match[5]);
   if (octets.some((o) => o > 255) || prefix > 32) {
-    return undefined;
+    return null;
   }
   const start = octets.reduce((acc, o) => acc * 256 + o, 0);
   const size = 2 ** (32 - prefix);
   if (start % size !== 0) {
-    return undefined;
+    return null;
   }
   return { cidr, prefix, start, end: start + size - 1 };
 }

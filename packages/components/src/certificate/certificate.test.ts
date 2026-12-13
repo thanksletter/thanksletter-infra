@@ -50,10 +50,11 @@ async function createCertificate(
             return { id: undefined, state: inputs };
           case ACM_CERTIFICATE_TYPE: {
             created.certificates.push(inputs);
-            const domains = [
-              inputs.domainName as string,
-              ...((inputs.subjectAlternativeNames as string[] | undefined) ?? []),
-            ];
+            const requested: unknown[] = [inputs.domainName];
+            if (Array.isArray(inputs.subjectAlternativeNames)) {
+              requested.push(...inputs.subjectAlternativeNames);
+            }
+            const domains = requested.filter((domain) => typeof domain === "string");
             return {
               id: `${resource.name}-id`,
               state: {
@@ -99,6 +100,7 @@ describe("인증서 컴포넌트", () => {
       zoneName: "thanksletter.com",
       domainName: "thanksletter.com",
       subjectAlternativeNames: ["*.thanksletter.com"],
+      protect: false,
     };
 
     it("공개 호스팅 영역을 영역 이름으로 조회한다.", async () => {
@@ -149,6 +151,7 @@ describe("인증서 컴포넌트", () => {
       zoneName: "thanksletter.com",
       domainName: "thanksletter.com",
       subjectAlternativeNames: ["*.thanksletter.com", "api.dev.thanksletter.com"],
+      protect: false,
     };
 
     it("도메인마다 자기 검증 값으로 레코드를 만든다.", async () => {
@@ -188,6 +191,7 @@ describe("인증서 컴포넌트", () => {
         zoneName: "thanksletter.com",
         domainName: "api.thanksletter.com",
         subjectAlternativeNames: [],
+        protect: false,
       });
 
       assert.deepEqual(created.zoneQueries, [{ name: "thanksletter.com", privateZone: false }]);

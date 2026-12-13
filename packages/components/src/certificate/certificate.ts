@@ -16,7 +16,7 @@ export class Certificate extends pulumi.ComponentResource {
   constructor(name: string, args: CertificateArgs, opts?: pulumi.ComponentResourceOptions) {
     super(Certificate.TYPE, name, {}, opts);
     const child = { parent: this };
-    const protectedChild = { parent: this, protect: args.protect ?? false };
+    const protectedChild = { parent: this, protect: args.protect };
 
     const zone = aws.route53.getZoneOutput({ name: args.zoneName, privateZone: false }, child);
 

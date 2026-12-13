@@ -5,7 +5,7 @@ export interface SubnetArgs {
   vpcId: pulumi.Input<string>;
   az: string;
   cidr: string;
-  mapPublicIpOnLaunch?: boolean;
+  mapPublicIpOnLaunch: boolean;
 }
 
 export function createSubnet(
@@ -19,7 +19,7 @@ export function createSubnet(
       vpcId: args.vpcId,
       availabilityZone: args.az,
       cidrBlock: args.cidr,
-      mapPublicIpOnLaunch: args.mapPublicIpOnLaunch ?? false,
+      mapPublicIpOnLaunch: args.mapPublicIpOnLaunch,
       tags: { Name: name },
     },
     opts,
