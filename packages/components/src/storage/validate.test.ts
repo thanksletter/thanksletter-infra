@@ -5,15 +5,70 @@ import { parseBucketsSpec } from "./validate";
 describe("S3 버킷 설정 검증", () => {
   it("이름마다 설정을 읽는다.", () => {
     assert.deepEqual(
-      parseBucketsSpec({ "pulumi-state": { versioning: false, protect: true, retainOnDelete: true } }),
-      { "pulumi-state": { versioning: false, protect: true, retainOnDelete: true } },
+      parseBucketsSpec({
+        "pulumi-state": {
+          versioning: false,
+          noncurrentVersions: { expireDays: 60, keep: 5 },
+          protect: true,
+          retainOnDelete: true,
+        },
+      }),
+      {
+        "pulumi-state": {
+          versioning: false,
+          noncurrentVersions: { expireDays: 60, keep: 5 },
+          protect: true,
+          retainOnDelete: true,
+        },
+      },
     );
   });
 
-  it("값을 지정하지 않으면 버전 관리 활성화, 삭제 보호와 삭제 시 보존 비활성화로 처리한다.", () => {
+  it("값을 지정하지 않으면 버전 관리 활성화, 이전 버전 30일 보관과 최근 10개 유지, 삭제 보호와 삭제 시 보존 비활성화로 처리한다.", () => {
     assert.deepEqual(parseBucketsSpec({ uploads: {} }), {
-      uploads: { versioning: true, protect: false, retainOnDelete: false },
+      uploads: {
+        versioning: true,
+        noncurrentVersions: { expireDays: 30, keep: 10 },
+        protect: false,
+        retainOnDelete: false,
+      },
     });
+  });
+
+  it("이전 버전 설정의 일부만 지정하면 나머지는 기본값으로 처리한다.", () => {
+    assert.deepEqual(
+      parseBucketsSpec({ uploads: { noncurrentVersions: { keep: 3 } } }).uploads.noncurrentVersions,
+      { expireDays: 30, keep: 3 },
+    );
+  });
+
+  it("이전 버전 보관 일수가 1~3650 범위를 벗어나면 오류가 발생한다.", () => {
+    for (const expireDays of [0, 3651, 1.5, "30"]) {
+      assert.throws(
+        () => parseBucketsSpec({ uploads: { noncurrentVersions: { expireDays } } }),
+        /buckets\.uploads\.noncurrentVersions\.expireDays: 1~3650/,
+      );
+    }
+  });
+
+  it("유지할 이전 버전 개수가 1~100 범위를 벗어나면 오류가 발생한다.", () => {
+    for (const keep of [0, 101]) {
+      assert.throws(
+        () => parseBucketsSpec({ uploads: { noncurrentVersions: { keep } } }),
+        /buckets\.uploads\.noncurrentVersions\.keep: 1~100/,
+      );
+    }
+  });
+
+  it("이전 버전 설정이 키: 값 형태가 아니거나 허용되지 않은 키가 있으면 오류가 발생한다.", () => {
+    assert.throws(
+      () => parseBucketsSpec({ uploads: { noncurrentVersions: 30 } }),
+      /buckets\.uploads\.noncurrentVersions: 키: 값 형태/,
+    );
+    assert.throws(
+      () => parseBucketsSpec({ uploads: { noncurrentVersions: { days: 30 } } }),
+      /buckets\.uploads\.noncurrentVersions\.days: 허용되지 않은 설정 키/,
+    );
   });
 
   it("버킷이 하나도 없으면 오류가 발생한다.", () => {

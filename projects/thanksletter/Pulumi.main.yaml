@@ -60,6 +60,9 @@ config:
   thanksletter:buckets:
     pulumi-state:
       versioning: true
+      noncurrentVersions:
+        expireDays: 30
+        keep: 10
       protect: true
       retainOnDelete: true
   thanksletter:environments:

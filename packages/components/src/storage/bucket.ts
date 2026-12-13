@@ -7,6 +7,9 @@ const OBJECT_OWNERSHIP = "BucketOwnerEnforced";
 const VERSIONING_STATUS = { enabled: "Enabled", suspended: "Suspended" } as const;
 const POLICY_VERSION = "2012-10-17";
 const DENY_INSECURE_TRANSPORT = "DenyInsecureTransport";
+const LIFECYCLE_RULE_ID = "noncurrent-versions";
+const LIFECYCLE_RULE_STATUS = "Enabled";
+const ABORT_INCOMPLETE_UPLOAD_DAYS = 7;
 
 export interface BucketArgs extends BucketSpec {
   bucketName: string;
@@ -18,6 +21,7 @@ export class Bucket extends pulumi.ComponentResource {
   readonly arn: pulumi.Output<string>;
   readonly bucketName: pulumi.Output<string>;
   readonly policyId: pulumi.Output<string>;
+  readonly lifecycleId: pulumi.Output<string>;
 
   constructor(name: string, args: BucketArgs, opts?: pulumi.ComponentResourceOptions) {
     super(Bucket.TYPE, name, {}, opts);
@@ -47,7 +51,7 @@ export class Bucket extends pulumi.ComponentResource {
       kept,
     );
 
-    new aws.s3.BucketVersioning(
+    const versioning = new aws.s3.BucketVersioning(
       `${name}-versioning`,
       {
         bucket: bucket.id,
@@ -56,6 +60,26 @@ export class Bucket extends pulumi.ComponentResource {
         },
       },
       kept,
+    );
+
+    const lifecycle = new aws.s3.BucketLifecycleConfiguration(
+      `${name}-lifecycle`,
+      {
+        bucket: bucket.id,
+        rules: [
+          {
+            id: LIFECYCLE_RULE_ID,
+            status: LIFECYCLE_RULE_STATUS,
+            filter: {},
+            noncurrentVersionExpiration: {
+              noncurrentDays: args.noncurrentVersions.expireDays,
+              newerNoncurrentVersions: args.noncurrentVersions.keep,
+            },
+            abortIncompleteMultipartUpload: { daysAfterInitiation: ABORT_INCOMPLETE_UPLOAD_DAYS },
+          },
+        ],
+      },
+      { ...kept, dependsOn: [versioning] },
     );
 
     new aws.s3.BucketServerSideEncryptionConfiguration(
@@ -96,6 +120,12 @@ export class Bucket extends pulumi.ComponentResource {
     this.arn = bucket.arn;
     this.bucketName = bucket.bucket;
     this.policyId = policy.id;
-    this.registerOutputs({ arn: this.arn, bucketName: this.bucketName, policyId: this.policyId });
+    this.lifecycleId = lifecycle.id;
+    this.registerOutputs({
+      arn: this.arn,
+      bucketName: this.bucketName,
+      policyId: this.policyId,
+      lifecycleId: this.lifecycleId,
+    });
   }
 }

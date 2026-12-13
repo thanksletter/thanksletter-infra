@@ -10,6 +10,7 @@ const VERSIONING_TYPE = "aws:s3/bucketVersioning:BucketVersioning";
 const ENCRYPTION_TYPE =
   "aws:s3/bucketServerSideEncryptionConfiguration:BucketServerSideEncryptionConfiguration";
 const POLICY_TYPE = "aws:s3/bucketPolicy:BucketPolicy";
+const LIFECYCLE_TYPE = "aws:s3/bucketLifecycleConfiguration:BucketLifecycleConfiguration";
 
 type Inputs = Record<string, unknown>;
 
@@ -27,6 +28,7 @@ interface Created {
 const ARGS: BucketArgs = {
   bucketName: "thanksletter-pulumi-state",
   versioning: true,
+  noncurrentVersions: { expireDays: 30, keep: 10 },
   protect: false,
   retainOnDelete: false,
 };
@@ -76,6 +78,7 @@ async function createBucket(name: string, args: BucketArgs): Promise<Created> {
     arn: bucket.arn,
     bucketName: bucket.bucketName,
     policyId: bucket.policyId,
+    lifecycleId: bucket.lifecycleId,
   });
   return created;
 }
@@ -128,6 +131,26 @@ describe("S3 버킷 컴포넌트", () => {
     });
   });
 
+  it("이전 버전을 지정한 일수 뒤 삭제하되 최근 버전은 지정한 개수만큼 유지하고, 끊긴 업로드는 7일 뒤 삭제한다.", async () => {
+    const created = await createBucket("bucket-lifecycle", {
+      ...ARGS,
+      noncurrentVersions: { expireDays: 45, keep: 3 },
+    });
+
+    assert.deepEqual(only(created, LIFECYCLE_TYPE), {
+      bucket: "thanksletter-pulumi-state",
+      rules: [
+        {
+          id: "noncurrent-versions",
+          status: "Enabled",
+          filter: {},
+          noncurrentVersionExpiration: { noncurrentDays: 45, newerNoncurrentVersions: 3 },
+          abortIncompleteMultipartUpload: { daysAfterInitiation: 7 },
+        },
+      ],
+    });
+  });
+
   it("HTTPS가 아닌 요청을 모두 거부하는 정책을 연결한다.", async () => {
     const created = await createBucket("bucket-policy", ARGS);
 
@@ -155,6 +178,7 @@ describe("S3 버킷 컴포넌트", () => {
     assert.deepEqual(created.names.sort(), [
       "bucket-names",
       "bucket-names-encryption",
+      "bucket-names-lifecycle",
       "bucket-names-ownership",
       "bucket-names-public-access-block",
       "bucket-names-tls-policy",
@@ -169,7 +193,7 @@ describe("S3 버킷 컴포넌트", () => {
       retainOnDelete: true,
     });
 
-    assert.equal(created.options.size, 6);
+    assert.equal(created.options.size, 7);
     for (const [name, options] of created.options) {
       assert.deepEqual(options, { protect: true, retainOnDelete: true }, name);
     }
@@ -178,7 +202,7 @@ describe("S3 버킷 컴포넌트", () => {
   it("삭제 보호와 삭제 시 보존을 비활성화하면 하위 리소스에도 적용하지 않는다.", async () => {
     const created = await createBucket("bucket-unkept", ARGS);
 
-    assert.equal(created.options.size, 6);
+    assert.equal(created.options.size, 7);
     for (const [name, options] of created.options) {
       assert.deepEqual(options, { protect: false, retainOnDelete: false }, name);
     }
