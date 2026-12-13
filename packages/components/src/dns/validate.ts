@@ -26,7 +26,7 @@ export function parseDnsSpec(value: unknown, path = "dns"): DnsSpec {
   const seen = new Set<string>();
   for (const record of spec.records) {
     if (record.startsWith(WILDCARD_PREFIX)) {
-      errors.add(`${at}: ${record} 처럼 와일드카드 레코드는 만들 수 없습니다.`);
+      errors.add(`${at}: ${record} 형태의 와일드카드 레코드는 생성할 수 없습니다.`);
     } else if (spec.zoneName !== "" && !belongsToZone(record, spec.zoneName)) {
       errors.add(`${at}: ${record} 은 ${spec.zoneName} 영역의 도메인이 아닙니다.`);
     }

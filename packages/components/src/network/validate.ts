@@ -113,7 +113,7 @@ export function validateNetworkSpec(spec: NetworkSpec, region?: string): void {
           errors.add(`${label}: 서브넷 이름은 영문 소문자, 숫자, 하이픈만 사용할 수 있습니다`);
         } else if (suffixes.has(suffix)) {
           errors.add(
-            `${label}: 그룹 안에서 서브넷 이름 "${suffix}"이 중복됩니다. 같은 AZ에 서브넷을 더 두려면 name 을 지정하세요`,
+            `${label}: 그룹 내에서 서브넷 이름 "${suffix}"이 중복됩니다. 같은 AZ에 서브넷을 추가로 생성하려면 name을 지정해 주세요`,
           );
         }
         suffixes.add(suffix);
@@ -161,14 +161,14 @@ function checkNatPlacement(spec: NetworkSpec, errors: ConfigErrors): void {
     return;
   }
   if (spec.natGateways === "single" && spec.natGatewayAz === null) {
-    errors.add("natGateways: single 에는 natGatewayAz(NAT를 둘 AZ)가 필요합니다");
+    errors.add("natGateways: single 에는 natGatewayAz(NAT Gateway를 배치할 AZ)가 필요합니다");
     return;
   }
   for (const az of natGatewayAzs(spec)) {
     const count = internetSubnets(spec, az).length;
     if (count !== 1) {
       errors.add(
-        `NAT Gateway를 둘 ${az}에 egress: internet 서브넷이 ${count}개 있습니다. 1개여야 합니다`,
+        `NAT Gateway를 배치할 ${az}에 egress: internet 서브넷이 ${count}개 있습니다. 1개여야 합니다`,
       );
     }
   }

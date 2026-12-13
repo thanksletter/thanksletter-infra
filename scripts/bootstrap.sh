@@ -9,14 +9,14 @@ fail() {
   exit 1
 }
 
-[ -f "$ENV_FILE" ] || fail ".env가 없습니다. 루트에 .env를 만들고 AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY를 입력해 주세요."
+[ -f "$ENV_FILE" ] || fail ".env가 없습니다. 루트에 .env 파일을 생성하고 AWS_ACCESS_KEY_ID와 AWS_SECRET_ACCESS_KEY 값을 지정해 주세요."
 
 set -a
 . "$ENV_FILE"
 set +a
 
-[ -n "${AWS_ACCESS_KEY_ID:-}" ] || fail ".env에 AWS_ACCESS_KEY_ID를 입력해 주세요."
-[ -n "${AWS_SECRET_ACCESS_KEY:-}" ] || fail ".env에 AWS_SECRET_ACCESS_KEY를 입력해 주세요."
+[ -n "${AWS_ACCESS_KEY_ID:-}" ] || fail ".env에 AWS_ACCESS_KEY_ID 값을 지정해 주세요."
+[ -n "${AWS_SECRET_ACCESS_KEY:-}" ] || fail ".env에 AWS_SECRET_ACCESS_KEY 값을 지정해 주세요."
 export AWS_REGION="${AWS_REGION:-ap-northeast-2}"
 
 command -v aws >/dev/null || fail "AWS CLI가 필요합니다. https://aws.amazon.com/cli/"
@@ -24,7 +24,7 @@ command -v pulumi >/dev/null || fail "Pulumi CLI가 필요합니다. curl -fsSL 
 
 echo "AWS 자격 증명 확인"
 ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)" ||
-  fail "AWS 키가 올바르지 않습니다."
+  fail "AWS 자격 증명이 올바르지 않습니다."
 
 if [ -z "${PULUMI_CONFIG_PASSPHRASE:-}" ]; then
   PULUMI_CONFIG_PASSPHRASE="$(openssl rand -base64 32)"
@@ -34,7 +34,7 @@ if [ -z "${PULUMI_CONFIG_PASSPHRASE:-}" ]; then
     mv "$tmp" "$ENV_FILE"
   fi
   echo "PULUMI_CONFIG_PASSPHRASE=$PULUMI_CONFIG_PASSPHRASE" >>"$ENV_FILE"
-  echo "PULUMI_CONFIG_PASSPHRASE를 만들어 .env에 저장했습니다. 따로 안전하게 보관해 주세요."
+  echo "PULUMI_CONFIG_PASSPHRASE를 생성하여 .env에 저장했습니다. 별도로 안전하게 보관해 주세요."
 fi
 export PULUMI_CONFIG_PASSPHRASE
 
@@ -53,7 +53,7 @@ pulumi login "$PULUMI_BACKEND_URL" >/dev/null
 init_stack() {
   local dir="$1" stack="$2"
   if pulumi -C "$ROOT/$dir" stack select "$stack" >/dev/null 2>&1; then
-    echo "스택 있음: $dir/$stack"
+    echo "기존 스택 선택: $dir/$stack"
   else
     pulumi -C "$ROOT/$dir" stack init "$stack" --secrets-provider passphrase >/dev/null
     echo "스택 생성: $dir/$stack"

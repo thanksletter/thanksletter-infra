@@ -50,7 +50,7 @@ export function validateLoadBalancersSpec(
       continue;
     }
     if (spec.scheme === INTERNET_FACING && group.egress !== INTERNET_EGRESS) {
-      errors.add(`${at}: ${INTERNET_FACING} 은 egress 가 ${INTERNET_EGRESS} 인 서브넷 그룹에만 둘 수 있습니다.`);
+      errors.add(`${at}: ${INTERNET_FACING} 로드 밸런서는 egress가 ${INTERNET_EGRESS}인 서브넷 그룹에만 배치할 수 있습니다.`);
     }
     if (new Set(group.subnets.map((s) => s.az)).size < MIN_AZ_COUNT) {
       errors.add(`${at}: 서로 다른 AZ 의 서브넷이 ${MIN_AZ_COUNT}개 이상 있어야 합니다.`);

@@ -102,7 +102,7 @@ async function createLoadBalancer(
 }
 
 describe("로드 밸런서 컴포넌트", () => {
-  it("80, 443 포트만 외부에서 받고 VPC 안으로만 내보낸다.", async () => {
+  it("외부 수신은 80, 443 포트만 허용하고 송신은 VPC 내부로 제한한다.", async () => {
     const { created } = await createLoadBalancer("sg", ARGS);
 
     assert.equal(created.securityGroups.length, 1);
@@ -119,7 +119,7 @@ describe("로드 밸런서 컴포넌트", () => {
     );
   });
 
-  it("내부용이면 VPC 안에서 오는 요청만 받는 내부 ALB 를 만든다.", async () => {
+  it("내부용이면 VPC 내부의 요청만 허용하는 내부 ALB를 생성한다.", async () => {
     const { created } = await createLoadBalancer("internal", { ...ARGS, scheme: "internal" });
 
     assert.equal(created.loadBalancers[0].internal, true);
@@ -129,7 +129,7 @@ describe("로드 밸런서 컴포넌트", () => {
     );
   });
 
-  it("지정한 서브넷에 외부용 ALB 를 만든다.", async () => {
+  it("지정한 서브넷에 외부용 ALB를 생성한다.", async () => {
     const { created } = await createLoadBalancer("alb", { ...ARGS, idleTimeout: 120 });
 
     assert.equal(created.loadBalancers.length, 1);
@@ -144,19 +144,19 @@ describe("로드 밸런서 컴포넌트", () => {
   });
 
 
-  it("삭제 보호를 켜면 ALB 삭제 방지도 켠다.", async () => {
+  it("삭제 보호를 활성화하면 ALB 삭제 보호도 활성화한다.", async () => {
     const { created } = await createLoadBalancer("protect-on", { ...ARGS, protect: true });
 
     assert.equal(created.loadBalancers[0].enableDeletionProtection, true);
   });
 
-  it("삭제 보호를 끄면 ALB 삭제 방지도 끈다.", async () => {
+  it("삭제 보호를 비활성화하면 ALB 삭제 보호도 비활성화한다.", async () => {
     const { created } = await createLoadBalancer("protect-off", ARGS);
 
     assert.equal(created.loadBalancers[0].enableDeletionProtection, false);
   });
 
-  it("HTTP 요청은 HTTPS 로 넘긴다.", async () => {
+  it("HTTP 요청을 HTTPS로 리디렉션한다.", async () => {
     const { created } = await createLoadBalancer("http", ARGS);
     const http = created.listeners.find((listener) => listener.port === 80);
 
@@ -170,7 +170,7 @@ describe("로드 밸런서 컴포넌트", () => {
     });
   });
 
-  it("HTTPS 리스너에 인증서를 붙이고 연결 규칙이 없으면 404 로 응답한다.", async () => {
+  it("HTTPS 리스너에 인증서를 연결하고, 일치하는 규칙이 없으면 404로 응답한다.", async () => {
     const { created, outputs } = await createLoadBalancer("https", ARGS);
     const https = created.listeners.find((listener) => listener.port === 443);
 

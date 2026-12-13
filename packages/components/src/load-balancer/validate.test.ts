@@ -37,7 +37,7 @@ const NETWORK: NetworkSpec = {
   ],
 };
 
-describe("로드 밸런서 설정 검사", () => {
+describe("로드 밸런서 설정 검증", () => {
   it("이름마다 설정을 읽는다.", () => {
     const specs = parseLoadBalancersSpec({
       public: { scheme: "internet-facing", subnetGroup: "public", idleTimeout: 120, protect: true },
@@ -97,7 +97,7 @@ describe("로드 밸런서 설정 검사", () => {
     );
   });
 
-  it("모르는 키가 있으면 오류가 발생한다.", () => {
+  it("허용되지 않은 설정 키가 있으면 오류가 발생한다.", () => {
     assert.throws(
       () =>
         parseLoadBalancersSpec({
@@ -108,7 +108,7 @@ describe("로드 밸런서 설정 검사", () => {
   });
 });
 
-describe("로드 밸런서와 네트워크 검사", () => {
+describe("로드 밸런서와 네트워크 검증", () => {
   const spec = (scheme: LoadBalancerScheme, subnetGroup: string): LoadBalancerSpec => ({
     scheme,
     subnetGroup,
@@ -116,13 +116,13 @@ describe("로드 밸런서와 네트워크 검사", () => {
     protect: false,
   });
 
-  it("외부용은 인터넷으로 나가는 두 AZ 서브넷 그룹이면 통과한다.", () => {
+  it("외부용은 인터넷으로 송신하는 두 AZ 서브넷 그룹에 배치하면 검증을 통과한다.", () => {
     assert.doesNotThrow(() =>
       validateLoadBalancersSpec({ public: spec("internet-facing", "public") }, NETWORK),
     );
   });
 
-  it("내부용은 NAT 로 나가는 서브넷 그룹에도 둘 수 있다.", () => {
+  it("내부용은 NAT로 송신하는 서브넷 그룹에도 배치할 수 있다.", () => {
     assert.doesNotThrow(() => validateLoadBalancersSpec({ api: spec("internal", "app") }, NETWORK));
   });
 
@@ -133,7 +133,7 @@ describe("로드 밸런서와 네트워크 검사", () => {
     );
   });
 
-  it("외부용을 NAT 로 나가는 서브넷 그룹에 두면 오류가 발생한다.", () => {
+  it("외부용을 NAT로 송신하는 서브넷 그룹에 배치하면 오류가 발생한다.", () => {
     assert.throws(
       () => validateLoadBalancersSpec({ public: spec("internet-facing", "app") }, NETWORK),
       /loadBalancers\.public\.subnetGroup: internet-facing/,
