@@ -140,6 +140,24 @@ export class Bucket extends pulumi.ComponentResource {
       kept,
     );
 
+    if (args.cors !== null) {
+      new aws.s3.BucketCorsConfiguration(
+        `${name}-cors`,
+        {
+          bucket: bucket.id,
+          corsRules: [
+            {
+              allowedOrigins: args.cors.allowedOrigins,
+              allowedMethods: args.cors.allowedMethods,
+              allowedHeaders: args.cors.allowedHeaders,
+              maxAgeSeconds: args.cors.maxAgeSeconds,
+            },
+          ],
+        },
+        kept,
+      );
+    }
+
     const policy = new aws.s3.BucketPolicy(
       `${name}-tls-policy`,
       {
