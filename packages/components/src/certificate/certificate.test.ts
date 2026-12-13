@@ -101,6 +101,7 @@ describe("인증서 컴포넌트", () => {
       domainName: "thanksletter.com",
       subjectAlternativeNames: ["*.thanksletter.com"],
       protect: false,
+      createValidationRecords: true,
     };
 
     it("공개 호스팅 영역을 영역 이름으로 조회한다.", async () => {
@@ -152,6 +153,7 @@ describe("인증서 컴포넌트", () => {
       domainName: "thanksletter.com",
       subjectAlternativeNames: ["*.thanksletter.com", "api.dev.thanksletter.com"],
       protect: false,
+      createValidationRecords: true,
     };
 
     it("도메인별 검증 값으로 레코드를 생성한다.", async () => {
@@ -192,10 +194,33 @@ describe("인증서 컴포넌트", () => {
         domainName: "api.thanksletter.com",
         subjectAlternativeNames: [],
         protect: false,
+        createValidationRecords: true,
       });
 
       assert.deepEqual(created.zoneQueries, [{ name: "thanksletter.com", privateZone: false }]);
       assert.equal(created.certificates[0].domainName, "api.thanksletter.com");
+    });
+  });
+
+  describe("검증 레코드를 다시 만들지 않도록 지정하면", () => {
+    const args: CertificateArgs = {
+      zoneName: "thanksletter.com",
+      domainName: "thanksletter.com",
+      subjectAlternativeNames: ["*.thanksletter.com"],
+      protect: false,
+      createValidationRecords: false,
+    };
+
+    it("검증 레코드를 생성하지 않는다.", async () => {
+      const { created } = await createCertificate("reuse-records", args);
+
+      assert.equal(created.records.length, 0);
+    });
+
+    it("기존 레코드로 검증되기를 기다린다.", async () => {
+      const { created } = await createCertificate("reuse-validation", args);
+
+      assert.equal(created.validations[0].validationRecordFqdns, undefined);
     });
   });
 });
