@@ -4,7 +4,7 @@ set -euo pipefail
 RESULT="${1:?결과를 지정해 주세요.}"
 JOB="${2:?작업 이름을 지정해 주세요.}"
 
-if [ -z "${SLACK_WEBHOOK:-}" ]; then
+if [[ -z "${SLACK_WEBHOOK:-}" ]]; then
   echo "슬랙 웹훅 주소가 존재하지 않습니다."
   exit 0
 fi
