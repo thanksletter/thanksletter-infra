@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { parseDnsSpec } from "./validate";
+
+describe("DNS 설정 검사", () => {
+  it("영역에 속한 도메인을 소문자로 읽는다.", () => {
+    const spec = parseDnsSpec({
+      zoneName: "Thanksletter.com",
+      records: ["DEV.thanksletter.com", "thanksletter.com"],
+    });
+
+    assert.deepEqual(spec, {
+      zoneName: "thanksletter.com",
+      records: ["dev.thanksletter.com", "thanksletter.com"],
+    });
+  });
+
+  it("영역 밖의 도메인이면 오류가 발생한다.", () => {
+    assert.throws(
+      () => parseDnsSpec({ zoneName: "thanksletter.com", records: ["devthanksletter.com"] }),
+      /devthanksletter\.com/,
+    );
+  });
+
+  it("와일드카드 도메인이면 오류가 발생한다.", () => {
+    assert.throws(
+      () => parseDnsSpec({ zoneName: "thanksletter.com", records: ["*.thanksletter.com"] }),
+      /와일드카드/,
+    );
+  });
+
+  it("같은 도메인이 두 번 있으면 오류가 발생한다.", () => {
+    assert.throws(
+      () =>
+        parseDnsSpec({
+          zoneName: "thanksletter.com",
+          records: ["dev.thanksletter.com", "Dev.thanksletter.com"],
+        }),
+      /중복/,
+    );
+  });
+
+  it("레코드 목록이 비어 있으면 오류가 발생한다.", () => {
+    assert.throws(() => parseDnsSpec({ zoneName: "thanksletter.com", records: [] }), /dns\.records/);
+  });
+
+  it("모르는 키가 있으면 오류가 발생한다.", () => {
+    assert.throws(
+      () => parseDnsSpec({ zoneName: "thanksletter.com", records: ["dev.thanksletter.com"], ttl: 60 }),
+      /dns\.ttl/,
+    );
+  });
+});
