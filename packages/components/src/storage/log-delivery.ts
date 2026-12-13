@@ -1,5 +1,3 @@
-// ALB access logs를 버킷에 쓰는 리전별 ELB 계정 ID
-// https://docs.aws.amazon.com/elasticloadbalancing/latest/application/enable-access-logging.html
 const ELB_ACCOUNT_IDS: Readonly<Record<string, string>> = {
   "ap-northeast-2": "600734575887",
 };

@@ -49,7 +49,6 @@ const network = new Network(resourceName("network"), config.network);
 const certificate = new Certificate(resourceName("certificate"), config.certificate);
 const loadBalancers = new Map(
   Object.entries(config.loadBalancers).map(([key, spec]) => {
-    // 로그 버킷 정책이 먼저 적용되어야 ALB가 access logs 설정을 받아들인다.
     const logBucket = spec.accessLogs === null ? null : requireBucket(spec.accessLogs.bucket);
     const loadBalancer = new LoadBalancer(
       resourceName(`alb-${key}`),

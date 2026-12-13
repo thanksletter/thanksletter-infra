@@ -31,9 +31,7 @@ export interface BucketPolicyStatement {
 }
 
 export interface LogDeliveryTarget {
-  // 로그를 보내는 AWS 서비스 계정 (예: 리전별 ELB 계정)
   principalAccountId: string;
-  // 로그가 만들어지는 내 AWS 계정
   accountId: string;
 }
 
@@ -64,7 +62,6 @@ function logDeliveryStatement(bucketArn: string, target: LogDeliveryTarget): Buc
     Effect: "Allow",
     Principal: { AWS: `arn:aws:iam::${target.principalAccountId}:root` },
     Action: LOG_DELIVERY_ACTION,
-    // <prefix>/AWSLogs/<내 계정 ID>/ 아래에만 쓸 수 있게 제한한다.
     Resource: [`${bucketArn}/*/${LOG_DELIVERY_PATH}/${target.accountId}/*`],
   };
 }
