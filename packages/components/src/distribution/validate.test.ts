@@ -5,6 +5,7 @@ import { parseEnvironmentsSpec } from "../environment";
 import { parseLoadBalancersSpec } from "../load-balancer";
 import {
   distributionAliases,
+  distributionRedirects,
   type DistributionReferences,
   parseDistributionSecretsSpec,
   parseDistributionsSpec,
@@ -91,6 +92,32 @@ describe("CloudFront 배포 별칭", () => {
   describe("환경 DNS가 로드 밸런서를 직접 가리키면", () => {
     it("별칭이 없다.", () => {
       assert.deepEqual(distributionAliases(environmentsWith({}), "web"), []);
+    });
+  });
+
+  describe("리디렉션 도메인이 있으면", () => {
+    it("리디렉션 도메인도 별칭으로 사용한다.", () => {
+      const environments = environmentsWith({ distribution: "web", redirects: ["www.dev.thanksletter.com"] });
+
+      assert.deepEqual(distributionAliases(environments, "web"), ["dev.thanksletter.com", "www.dev.thanksletter.com"]);
+    });
+  });
+});
+
+describe("CloudFront 배포 리디렉션", () => {
+  describe("환경 DNS에 리디렉션 도메인이 있으면", () => {
+    it("첫 번째 레코드로 리디렉션한다.", () => {
+      const environments = environmentsWith({ distribution: "web", redirects: ["www.dev.thanksletter.com"] });
+
+      assert.deepEqual(distributionRedirects(environments, "web"), { "www.dev.thanksletter.com": "dev.thanksletter.com" });
+    });
+  });
+
+  describe("다른 배포를 가리키는 환경이면", () => {
+    it("리디렉션이 없다.", () => {
+      const environments = environmentsWith({ distribution: "web", redirects: ["www.dev.thanksletter.com"] });
+
+      assert.deepEqual(distributionRedirects(environments, "other"), {});
     });
   });
 });

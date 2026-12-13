@@ -119,7 +119,7 @@ config:
       versioning: false
       cors:
         allowedOrigins:
-          - https://thanksletter.com
+          - https://www.thanksletter.com
         allowedMethods:
           - GET
           - PUT
@@ -187,7 +187,7 @@ config:
         prod:
           desiredCount: 1
           hosts:
-            - thanksletter.com
+            - www.thanksletter.com
           listenerPriority: 200
   thanksletter:environments:
     dev:
@@ -203,6 +203,8 @@ config:
         loadBalancer: public
         distribution: web-prod
         records:
+          - www.thanksletter.com
+        redirects:
           - thanksletter.com
   thanksletter:containerPorts:
     secure: v1:eoo8J01hKp+hntCn:GWvw+hh6Vn4F65XgZnsxaQVpu23rPSbu0yIndV9czoFJmAMqBe/GHpAKCsIO9SCSjA==
