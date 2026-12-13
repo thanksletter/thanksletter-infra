@@ -1,0 +1,61 @@
+name: main
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-main
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    uses: ./.github/workflows/verify.yml
+
+  deploy:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: AWS 자격 증명 발급
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ap-northeast-2
+          role-duration-seconds: 1800
+          mask-aws-account-id: true
+
+      - name: Docker 이미지 빌드
+        run: docker compose build infra
+
+      - name: AWS 반영
+        env:
+          PULUMI_CONFIG_PASSPHRASE: ${{ secrets.PULUMI_CONFIG_PASSPHRASE }}
+        run: >-
+          docker compose run --rm -T
+          -e AWS_ACCESS_KEY_ID -e AWS_SECRET_ACCESS_KEY -e AWS_SESSION_TOKEN -e AWS_REGION
+          -e PULUMI_CONFIG_PASSPHRASE
+          infra bash -c "npm ci && npm run pulumi -- -C projects/thanksletter -s main up --yes --non-interactive"
+
+  notify:
+    needs: [verify, deploy]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 슬랙 알림
+        env:
+          SLACK_WEBHOOK: ${{ secrets.PROD_DEPLOY_WEBHOOK }}
+          RESULT: ${{ needs.verify.result == 'success' && needs.deploy.result || needs.verify.result }}
+          CHANGE_TITLE: ${{ github.event.head_commit.message }}
+          CHANGE_URL: ${{ github.event.head_commit.url }}
+        run: bash scripts/slack-notify.sh "$RESULT" "배포"
