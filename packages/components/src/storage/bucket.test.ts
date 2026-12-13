@@ -37,8 +37,11 @@ interface Created {
   outputs: Outputs;
 }
 
-const BUCKET_ARN = "arn:aws:s3:::thanksletter-pulumi-state";
-const OBJECT_ARN = `${BUCKET_ARN}/*`;
+const BUCKET_NAMES = ["thanksletter-pulumi-state", "thanksletter-uploads"];
+
+function bucketArn(bucketName: string): string {
+  return `arn:aws:s3:::${bucketName}`;
+}
 
 const ARGS: BucketArgs = {
   bucketName: "thanksletter-pulumi-state",
@@ -70,7 +73,7 @@ async function createBucket(name: string, args: BucketArgs): Promise<Created> {
           const bucketName = String(inputs.bucket);
           return {
             id: bucketName,
-            state: { ...inputs, arn: `arn:aws:s3:::${bucketName}` },
+            state: { ...inputs, arn: bucketArn(bucketName) },
           };
         }
         return { id: `${resource.name}-id`, state: inputs };
@@ -156,7 +159,7 @@ describe("S3 버킷 컴포넌트", () => {
     it("지정한 이름으로 버킷을 생성한다.", async () => {
       const created = await createBucket("bucket-name", ARGS);
 
-      assert.equal(only(created, BUCKET_TYPE).bucket, "thanksletter-pulumi-state");
+      assert.equal(only(created, BUCKET_TYPE).bucket, ARGS.bucketName);
     });
 
     it("객체가 남아 있으면 버킷 삭제를 막는다.", async () => {
@@ -174,16 +177,37 @@ describe("S3 버킷 컴포넌트", () => {
     it("버킷 ARN과 이름을 출력값으로 반환한다.", async () => {
       const created = await createBucket("bucket-outputs", ARGS);
 
-      assert.deepEqual(created.outputs, { arn: BUCKET_ARN, bucketName: "thanksletter-pulumi-state" });
+      assert.deepEqual(created.outputs, {
+        arn: bucketArn(ARGS.bucketName),
+        bucketName: ARGS.bucketName,
+      });
     });
 
     it("모든 하위 설정을 생성한 버킷에 연결한다.", async () => {
       const created = await createBucket("bucket-children", ARGS);
 
       for (const type of CHILD_TYPES) {
-        assert.equal(only(created, type).bucket, "thanksletter-pulumi-state", type);
+        assert.equal(only(created, type).bucket, ARGS.bucketName, type);
       }
     });
+  });
+
+  describe("버킷 이름", () => {
+    for (const bucketName of BUCKET_NAMES) {
+      it(`${bucketName} 버킷은 하위 설정과 정책 모두 지정한 버킷을 대상으로 한다.`, async () => {
+        const created = await createBucket(`bucket-${bucketName}`, { ...ARGS, bucketName });
+        const arn = bucketArn(bucketName);
+
+        assert.equal(only(created, BUCKET_TYPE).bucket, bucketName);
+        assert.deepEqual(created.outputs, { arn, bucketName });
+        for (const type of CHILD_TYPES) {
+          assert.equal(only(created, type).bucket, bucketName, type);
+        }
+        for (const item of policyOf(created).Statement) {
+          assert.deepEqual(item.Resource, [arn, `${arn}/*`], item.Sid);
+        }
+      });
+    }
   });
 
   describe("퍼블릭 접근", () => {
@@ -308,7 +332,9 @@ describe("S3 버킷 컴포넌트", () => {
       it(`${sid} 문장은 버킷과 버킷 안의 모든 객체에 적용한다.`, async () => {
         const policy = policyOf(await createBucket(`bucket-policy-resource-${sid.toLowerCase()}`, ARGS));
 
-        assert.deepEqual(statement(policy, sid).Resource, [BUCKET_ARN, OBJECT_ARN]);
+        const arn = bucketArn(ARGS.bucketName);
+
+        assert.deepEqual(statement(policy, sid).Resource, [arn, `${arn}/*`]);
       });
     }
 
