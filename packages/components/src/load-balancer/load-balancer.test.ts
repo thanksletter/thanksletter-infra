@@ -25,6 +25,7 @@ interface Created {
 }
 
 const ARGS: LoadBalancerArgs = {
+  scheme: "internet-facing",
   subnetGroup: "public",
   idleTimeout: 60,
   protect: false,
@@ -64,7 +65,7 @@ async function createLoadBalancer(
             created.egressRules.push(inputs);
             return { id, state: inputs };
           case LOAD_BALANCER_TYPE:
-            created.loadBalancers.push(inputs);
+            created.loadBalancers.push({ ...inputs, resourceName: resource.name });
             return {
               id,
               state: {
@@ -118,11 +119,22 @@ describe("로드 밸런서 컴포넌트", () => {
     );
   });
 
+  it("내부용이면 VPC 안에서 오는 요청만 받는 내부 ALB 를 만든다.", async () => {
+    const { created } = await createLoadBalancer("internal", { ...ARGS, scheme: "internal" });
+
+    assert.equal(created.loadBalancers[0].internal, true);
+    assert.deepEqual(
+      created.ingressRules.map((rule) => rule.cidrIpv4),
+      ["10.0.0.0/16", "10.0.0.0/16"],
+    );
+  });
+
   it("지정한 서브넷에 외부용 ALB 를 만든다.", async () => {
     const { created } = await createLoadBalancer("alb", { ...ARGS, idleTimeout: 120 });
 
     assert.equal(created.loadBalancers.length, 1);
     const [alb] = created.loadBalancers;
+    assert.equal(alb.resourceName, "alb");
     assert.equal(alb.internal, false);
     assert.equal(alb.loadBalancerType, "application");
     assert.deepEqual(alb.subnets, ["subnet-a", "subnet-c"]);

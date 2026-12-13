@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { NetworkSpec } from "../network";
-import type { LoadBalancerSpec } from "./spec";
-import { parseLoadBalancerSpec, validateLoadBalancerSpec } from "./validate";
+import type { LoadBalancerScheme, LoadBalancerSpec } from "./spec";
+import { parseLoadBalancersSpec, validateLoadBalancersSpec } from "./validate";
 
 const NETWORK: NetworkSpec = {
   vpcCidr: "10.0.0.0/16",
@@ -38,67 +38,112 @@ const NETWORK: NetworkSpec = {
 };
 
 describe("로드 밸런서 설정 검사", () => {
-  it("설정을 읽는다.", () => {
-    const spec = parseLoadBalancerSpec({ subnetGroup: "public", idleTimeout: 120, protect: true });
+  it("이름마다 설정을 읽는다.", () => {
+    const specs = parseLoadBalancersSpec({
+      public: { scheme: "internet-facing", subnetGroup: "public", idleTimeout: 120, protect: true },
+      "internal-api": { scheme: "internal", subnetGroup: "app" },
+    });
 
-    assert.deepEqual(spec, { subnetGroup: "public", idleTimeout: 120, protect: true });
-  });
-
-  it("선택 설정을 적지 않으면 유휴 시간 60초, 삭제 보호 끔으로 둔다.", () => {
-    assert.deepEqual(parseLoadBalancerSpec({ subnetGroup: "public" }), {
-      subnetGroup: "public",
-      idleTimeout: 60,
-      protect: false,
+    assert.deepEqual(specs, {
+      public: { scheme: "internet-facing", subnetGroup: "public", idleTimeout: 120, protect: true },
+      "internal-api": { scheme: "internal", subnetGroup: "app", idleTimeout: 60, protect: false },
     });
   });
 
+  it("로드 밸런서가 하나도 없으면 오류가 발생한다.", () => {
+    assert.throws(() => parseLoadBalancersSpec({}), /loadBalancers:/);
+  });
+
+  it("이름에 대문자나 밑줄이 있으면 오류가 발생한다.", () => {
+    assert.throws(
+      () => parseLoadBalancersSpec({ Public_1: { scheme: "internal", subnetGroup: "app" } }),
+      /loadBalancers\.Public_1/,
+    );
+  });
+
+  it("scheme 이 정해진 값이 아니면 오류가 발생한다.", () => {
+    assert.throws(
+      () => parseLoadBalancersSpec({ public: { scheme: "public", subnetGroup: "public" } }),
+      /loadBalancers\.public\.scheme/,
+    );
+  });
+
   it("서브넷 그룹이 없으면 오류가 발생한다.", () => {
-    assert.throws(() => parseLoadBalancerSpec({}), /loadBalancer\.subnetGroup/);
+    assert.throws(
+      () => parseLoadBalancersSpec({ public: { scheme: "internet-facing" } }),
+      /loadBalancers\.public\.subnetGroup/,
+    );
   });
 
   it("유휴 시간이 범위를 벗어나면 오류가 발생한다.", () => {
     for (const idleTimeout of [0, 4001, 1.5, "60"]) {
       assert.throws(
-        () => parseLoadBalancerSpec({ subnetGroup: "public", idleTimeout }),
-        /loadBalancer\.idleTimeout/,
+        () =>
+          parseLoadBalancersSpec({
+            public: { scheme: "internet-facing", subnetGroup: "public", idleTimeout },
+          }),
+        /loadBalancers\.public\.idleTimeout/,
       );
     }
   });
 
   it("삭제 보호 값이 true, false 가 아니면 오류가 발생한다.", () => {
     assert.throws(
-      () => parseLoadBalancerSpec({ subnetGroup: "public", protect: "yes" }),
-      /loadBalancer\.protect/,
+      () =>
+        parseLoadBalancersSpec({
+          public: { scheme: "internet-facing", subnetGroup: "public", protect: "yes" },
+        }),
+      /loadBalancers\.public\.protect/,
     );
   });
 
   it("모르는 키가 있으면 오류가 발생한다.", () => {
     assert.throws(
-      () => parseLoadBalancerSpec({ subnetGroup: "public", subnets: [] }),
-      /loadBalancer\.subnets/,
+      () =>
+        parseLoadBalancersSpec({
+          public: { scheme: "internet-facing", subnetGroup: "public", subnets: [] },
+        }),
+      /loadBalancers\.public\.subnets/,
     );
   });
 });
 
 describe("로드 밸런서와 네트워크 검사", () => {
-  const spec = (subnetGroup: string): LoadBalancerSpec => ({ subnetGroup, idleTimeout: 60, protect: false });
+  const spec = (scheme: LoadBalancerScheme, subnetGroup: string): LoadBalancerSpec => ({
+    scheme,
+    subnetGroup,
+    idleTimeout: 60,
+    protect: false,
+  });
 
-  it("인터넷으로 나가는 두 AZ 서브넷 그룹이면 통과한다.", () => {
-    assert.doesNotThrow(() => validateLoadBalancerSpec(spec("public"), NETWORK));
+  it("외부용은 인터넷으로 나가는 두 AZ 서브넷 그룹이면 통과한다.", () => {
+    assert.doesNotThrow(() =>
+      validateLoadBalancersSpec({ public: spec("internet-facing", "public") }, NETWORK),
+    );
+  });
+
+  it("내부용은 NAT 로 나가는 서브넷 그룹에도 둘 수 있다.", () => {
+    assert.doesNotThrow(() => validateLoadBalancersSpec({ api: spec("internal", "app") }, NETWORK));
   });
 
   it("없는 서브넷 그룹이면 오류가 발생한다.", () => {
     assert.throws(
-      () => validateLoadBalancerSpec(spec("missing"), NETWORK),
+      () => validateLoadBalancersSpec({ public: spec("internet-facing", "missing") }, NETWORK),
       /missing 서브넷 그룹이 없습니다/,
     );
   });
 
-  it("NAT 로 나가는 서브넷 그룹이면 오류가 발생한다.", () => {
-    assert.throws(() => validateLoadBalancerSpec(spec("app"), NETWORK), /internet/);
+  it("외부용을 NAT 로 나가는 서브넷 그룹에 두면 오류가 발생한다.", () => {
+    assert.throws(
+      () => validateLoadBalancersSpec({ public: spec("internet-facing", "app") }, NETWORK),
+      /loadBalancers\.public\.subnetGroup: internet-facing/,
+    );
   });
 
   it("AZ 가 하나뿐인 서브넷 그룹이면 오류가 발생한다.", () => {
-    assert.throws(() => validateLoadBalancerSpec(spec("edge"), NETWORK), /AZ/);
+    assert.throws(
+      () => validateLoadBalancersSpec({ edge: spec("internet-facing", "edge") }, NETWORK),
+      /AZ/,
+    );
   });
 });

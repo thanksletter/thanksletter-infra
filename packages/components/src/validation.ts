@@ -8,8 +8,41 @@ export interface IntegerRule {
   fallback: number;
 }
 
+const NAME_PATTERN = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+
 export function isFields(value: unknown): value is Fields {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function readNamedEntries(
+  value: unknown,
+  path: string,
+  errors: ConfigErrors,
+): [string, unknown][] {
+  if (!isFields(value) || Object.keys(value).length === 0) {
+    errors.add(`${path}: 이름: 설정 형태로 하나 이상 적어야 합니다.`);
+    return [];
+  }
+  const entries: [string, unknown][] = [];
+  for (const [name, entry] of Object.entries(value)) {
+    if (!NAME_PATTERN.test(name)) {
+      errors.add(`${path}.${name}: 이름은 영문 소문자, 숫자, 하이픈만 사용할 수 있습니다.`);
+      continue;
+    }
+    entries.push([name, entry]);
+  }
+  return entries;
+}
+
+export function readStringAt(value: unknown, path: readonly string[]): string | null {
+  let current: unknown = value;
+  for (const key of path) {
+    if (!isFields(current)) {
+      return null;
+    }
+    current = current[key];
+  }
+  return typeof current === "string" && current !== "" ? current : null;
 }
 
 export class ConfigErrors {

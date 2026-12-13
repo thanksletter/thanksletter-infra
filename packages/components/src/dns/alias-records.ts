@@ -9,7 +9,7 @@ export interface AliasTarget {
   zoneId: pulumi.Input<string>;
 }
 
-export interface AliasRecordsArgs extends DnsSpec {
+export interface AliasRecordsArgs extends Omit<DnsSpec, "loadBalancer"> {
   target: AliasTarget;
 }
 
@@ -27,7 +27,7 @@ export class AliasRecords extends pulumi.ComponentResource {
     this.fqdns = args.records.map(
       (record) =>
         new aws.route53.Record(
-          `${name}-${record}`,
+          `${name}-${record}-${ALIAS_RECORD_TYPE.toLowerCase()}`,
           {
             zoneId: zone.zoneId,
             name: record,

@@ -8,6 +8,7 @@ const MIN_RECORDS = 1;
 
 const DNS_KEY = {
   zoneName: "zoneName",
+  loadBalancer: "loadBalancer",
   records: "records",
 } as const satisfies { [K in keyof DnsSpec]-?: K };
 const DNS_KEYS: readonly string[] = Object.values(DNS_KEY);
@@ -17,6 +18,7 @@ export function parseDnsSpec(value: unknown, path = "dns"): DnsSpec {
   const errors = reader.errors;
   const spec: DnsSpec = {
     zoneName: normalizeDomain(reader.string(DNS_KEY.zoneName)),
+    loadBalancer: reader.string(DNS_KEY.loadBalancer),
     records: reader.stringList(DNS_KEY.records, MIN_RECORDS).map(normalizeDomain),
   };
 

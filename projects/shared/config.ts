@@ -1,28 +1,28 @@
 import * as pulumi from "@pulumi/pulumi";
 import {
   type CertificateSpec,
-  type LoadBalancerSpec,
+  type LoadBalancersSpec,
   type NetworkSpec,
   parseCertificateSpec,
-  parseLoadBalancerSpec,
+  parseLoadBalancersSpec,
   parseNetworkSpec,
-  validateLoadBalancerSpec,
+  validateLoadBalancersSpec,
 } from "@thanksletter/components";
 
 export interface SharedConfig {
   network: NetworkSpec;
   certificate: CertificateSpec;
-  loadBalancer: LoadBalancerSpec;
+  loadBalancers: LoadBalancersSpec;
 }
 
 export function loadSharedConfig(): SharedConfig {
   const config = new pulumi.Config();
   const network = parseNetworkSpec(config.requireObject("network"));
-  const loadBalancer = parseLoadBalancerSpec(config.requireObject("loadBalancer"));
-  validateLoadBalancerSpec(loadBalancer, network);
+  const loadBalancers = parseLoadBalancersSpec(config.requireObject("loadBalancers"));
+  validateLoadBalancersSpec(loadBalancers, network);
   return {
     network,
     certificate: parseCertificateSpec(config.requireObject("certificate")),
-    loadBalancer,
+    loadBalancers,
   };
 }

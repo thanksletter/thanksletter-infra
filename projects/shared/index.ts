@@ -6,19 +6,32 @@ const config = loadSharedConfig();
 
 const network = new Network(sharedName("network"), config.network);
 const certificate = new Certificate(sharedName("certificate"), config.certificate);
-const loadBalancer = new LoadBalancer(sharedName("lb"), {
-  ...config.loadBalancer,
-  vpcId: network.vpcId,
-  vpcCidr: config.network.vpcCidr,
-  subnetIds: Object.values(network.subnetIds[config.loadBalancer.subnetGroup]),
-  certificateArn: certificate.certificateArn,
-});
+const loadBalancerEntries = Object.entries(config.loadBalancers).map(
+  ([key, spec]) =>
+    [
+      key,
+      new LoadBalancer(sharedName(`alb-${key}`), {
+        ...spec,
+        vpcId: network.vpcId,
+        vpcCidr: config.network.vpcCidr,
+        subnetIds: Object.values(network.subnetIds[spec.subnetGroup]),
+        certificateArn: certificate.certificateArn,
+      }),
+    ] as const,
+);
 
 export const vpcId = network.vpcId;
 export const subnetIds = network.subnetIds;
 export const natGatewayIds = network.natGatewayIds;
 export const certificateArn = pulumi.secret(certificate.certificateArn);
-export const loadBalancerDnsName = loadBalancer.dnsName;
-export const loadBalancerZoneId = loadBalancer.zoneId;
-export const loadBalancerSecurityGroupId = loadBalancer.securityGroupId;
-export const httpsListenerArn = pulumi.secret(loadBalancer.httpsListenerArn);
+export const loadBalancers = Object.fromEntries(
+  loadBalancerEntries.map(([key, loadBalancer]) => [
+    key,
+    {
+      dnsName: loadBalancer.dnsName,
+      zoneId: loadBalancer.zoneId,
+      securityGroupId: loadBalancer.securityGroupId,
+      httpsListenerArn: pulumi.secret(loadBalancer.httpsListenerArn),
+    },
+  ]),
+);

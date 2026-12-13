@@ -10,6 +10,7 @@ const TCP_PROTOCOL = "tcp";
 const ALL_PROTOCOLS = "-1";
 const ANY_IPV4 = "0.0.0.0/0";
 const LOAD_BALANCER_TYPE = "application";
+const INTERNAL_SCHEME = "internal";
 const SSL_POLICY = "ELBSecurityPolicy-TLS13-1-2-2021-06";
 const REDIRECT_STATUS = "HTTP_301";
 const NOT_FOUND_STATUS = "404";
@@ -38,6 +39,8 @@ export class LoadBalancer extends pulumi.ComponentResource {
     super(LoadBalancer.TYPE, name, {}, opts);
     const child = { parent: this };
     const protectedChild = { parent: this, protect: args.protect };
+    const internal = args.scheme === INTERNAL_SCHEME;
+    const ingressCidr = internal ? args.vpcCidr : ANY_IPV4;
 
     const securityGroup = new aws.ec2.SecurityGroup(
       `${name}-sg`,
@@ -50,13 +53,13 @@ export class LoadBalancer extends pulumi.ComponentResource {
     );
     for (const port of [HTTP_PORT, HTTPS_PORT]) {
       new aws.vpc.SecurityGroupIngressRule(
-        `${name}-sg-in-${port}`,
+        `${name}-sg-in-${port}-ipv4`,
         {
           securityGroupId: securityGroup.id,
           ipProtocol: TCP_PROTOCOL,
           fromPort: port,
           toPort: port,
-          cidrIpv4: ANY_IPV4,
+          cidrIpv4: ingressCidr,
         },
         child,
       );
@@ -72,16 +75,16 @@ export class LoadBalancer extends pulumi.ComponentResource {
     );
 
     const loadBalancer = new aws.lb.LoadBalancer(
-      `${name}-alb`,
+      name,
       {
-        internal: false,
+        internal,
         loadBalancerType: LOAD_BALANCER_TYPE,
         securityGroups: [securityGroup.id],
         subnets: args.subnetIds,
         idleTimeout: args.idleTimeout,
         dropInvalidHeaderFields: true,
         enableDeletionProtection: args.protect,
-        tags: { Name: `${name}-alb` },
+        tags: { Name: name },
       },
       protectedChild,
     );
