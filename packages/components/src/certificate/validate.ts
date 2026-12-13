@@ -4,6 +4,7 @@ const CERTIFICATE_KEY = {
   zoneName: "zoneName",
   domainName: "domainName",
   subjectAlternativeNames: "subjectAlternativeNames",
+  protect: "protect",
 } as const satisfies { [K in keyof CertificateSpec]-?: K };
 const CERTIFICATE_KEYS: readonly string[] = Object.values(CERTIFICATE_KEY);
 
@@ -35,6 +36,11 @@ export function parseCertificateSpec(value: unknown, path = "certificate"): Cert
     `${path}.${CERTIFICATE_KEY.subjectAlternativeNames}`,
     errors,
   );
+  const protect = readOptionalBoolean(
+    fields[CERTIFICATE_KEY.protect],
+    `${path}.${CERTIFICATE_KEY.protect}`,
+    errors,
+  );
   if (zoneName && domainName) {
     for (const domain of [domainName, ...subjectAlternativeNames]) {
       if (!belongsToZone(domain, zoneName)) {
@@ -45,7 +51,9 @@ export function parseCertificateSpec(value: unknown, path = "certificate"): Cert
   if (errors.length > 0 || zoneName === undefined || domainName === undefined) {
     throw new Error(`인증서 설정이 올바르지 않습니다:\n${errors.map((e) => `  - ${e}`).join("\n")}`);
   }
-  return { zoneName, domainName, subjectAlternativeNames };
+  return protect === undefined
+    ? { zoneName, domainName, subjectAlternativeNames }
+    : { zoneName, domainName, subjectAlternativeNames, protect };
 }
 
 export function validationDomain(domain: string): string {
@@ -57,7 +65,7 @@ function readDomain(value: unknown, path: string, errors: string[]): string | un
     errors.push(`${path}: 값을 적어야 합니다.`);
     return undefined;
   }
-  return value;
+  return value.toLowerCase();
 }
 
 function readDomains(value: unknown, path: string, errors: string[]): string[] {
@@ -68,7 +76,18 @@ function readDomains(value: unknown, path: string, errors: string[]): string[] {
     errors.push(`${path}: 도메인 목록으로 적어야 합니다.`);
     return [];
   }
-  return value as string[];
+  return (value as string[]).map((domain) => domain.toLowerCase());
+}
+
+function readOptionalBoolean(value: unknown, path: string, errors: string[]): boolean | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  if (typeof value !== "boolean") {
+    errors.push(`${path}: true 또는 false 여야 합니다.`);
+    return undefined;
+  }
+  return value;
 }
 
 function belongsToZone(domain: string, zoneName: string): boolean {

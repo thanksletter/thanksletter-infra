@@ -49,6 +49,42 @@ describe("인증서 설정 검사", () => {
     );
   });
 
+  it("대문자로 적은 도메인은 소문자로 바꾼다.", () => {
+    const spec = parseCertificateSpec({
+      zoneName: "Thanksletter.com",
+      domainName: "THANKSLETTER.COM",
+      subjectAlternativeNames: ["*.Thanksletter.com"],
+    });
+
+    assert.deepEqual(spec, {
+      zoneName: "thanksletter.com",
+      domainName: "thanksletter.com",
+      subjectAlternativeNames: ["*.thanksletter.com"],
+    });
+  });
+
+  it("삭제 보호 설정을 읽는다.", () => {
+    const spec = parseCertificateSpec({
+      zoneName: "thanksletter.com",
+      domainName: "thanksletter.com",
+      protect: true,
+    });
+
+    assert.equal(spec.protect, true);
+  });
+
+  it("삭제 보호 값이 true, false 가 아니면 오류가 발생한다.", () => {
+    assert.throws(
+      () =>
+        parseCertificateSpec({
+          zoneName: "thanksletter.com",
+          domainName: "thanksletter.com",
+          protect: "yes",
+        }),
+      /certificate\.protect/,
+    );
+  });
+
   it("도메인 값이 비어 있으면 오류가 발생한다.", () => {
     assert.throws(
       () => parseCertificateSpec({ zoneName: "thanksletter.com", domainName: "" }),

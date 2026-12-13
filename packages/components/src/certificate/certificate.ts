@@ -16,6 +16,7 @@ export class Certificate extends pulumi.ComponentResource {
   constructor(name: string, args: CertificateArgs, opts?: pulumi.ComponentResourceOptions) {
     super(Certificate.TYPE, name, {}, opts);
     const child = { parent: this };
+    const protectedChild = { parent: this, protect: args.protect ?? false };
 
     const zone = aws.route53.getZoneOutput({ name: args.zoneName, privateZone: false }, child);
 
@@ -27,7 +28,7 @@ export class Certificate extends pulumi.ComponentResource {
         validationMethod: VALIDATION_METHOD,
         tags: { Name: `${name}-cert` },
       },
-      child,
+      protectedChild,
     );
 
     const domains = [args.domainName, ...args.subjectAlternativeNames];
@@ -48,7 +49,7 @@ export class Certificate extends pulumi.ComponentResource {
           records: [option.resourceRecordValue],
           ttl: VALIDATION_RECORD_TTL,
         },
-        child,
+        protectedChild,
       );
     });
 

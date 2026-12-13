@@ -35,6 +35,7 @@ config:
   thanksletter-shared:certificate:
     zoneName: thanksletter.com
     domainName: thanksletter.com
+    protect: true
     subjectAlternativeNames:
       - "*.thanksletter.com"
 encryptionsalt: v1:LYQQQIwtLUA=:v1:xNcqQciK/QR62BLc:68kDMeDEoaMJ7Nw4DlWon6IWDjlXOA==
