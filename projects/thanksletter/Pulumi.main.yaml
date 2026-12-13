@@ -52,9 +52,17 @@ config:
       idleTimeout: 120
       protect: false
   thanksletter:distributions:
-    web:
+    web-dev:
       loadBalancer: public
       originDomain: origin-dev.thanksletter.com
+      priceClass: PriceClass_200
+      protect: false
+      cachedPaths:
+        - /_next/static/*
+        - /images/*
+    web-prod:
+      loadBalancer: public
+      originDomain: origin.thanksletter.com
       priceClass: PriceClass_200
       protect: false
       cachedPaths:
@@ -103,6 +111,18 @@ config:
             - dev
       maxSessionHours: 1
       protect: true
+    web-prod:
+      repository: thanksletter@358311221/thanksletter-web@1462866819
+      environments:
+        - prod
+      ecsDeploy:
+        repositories:
+          - web
+        services:
+          web:
+            - prod
+      maxSessionHours: 1
+      protect: true
   thanksletter:services:
     web:
       repository: web
@@ -118,16 +138,28 @@ config:
           hosts:
             - dev.thanksletter.com
           listenerPriority: 100
+        prod:
+          desiredCount: 0
+          hosts:
+            - thanksletter.com
+          listenerPriority: 200
   thanksletter:environments:
     dev:
       dns:
         zoneName: thanksletter.com
         loadBalancer: public
-        distribution: web
+        distribution: web-dev
         records:
           - dev.thanksletter.com
+    prod:
+      dns:
+        zoneName: thanksletter.com
+        loadBalancer: public
+        distribution: web-prod
+        records:
+          - thanksletter.com
   thanksletter:containerPorts:
-    secure: v1:CIPuHvsgqelfQF46:0216WpSb+KNR4PhQ3UO+WRbHt2Y2NjurPC35KJBB51Zknaat
+    secure: v1:eoo8J01hKp+hntCn:GWvw+hh6Vn4F65XgZnsxaQVpu23rPSbu0yIndV9czoFJmAMqBe/GHpAKCsIO9SCSjA==
   thanksletter:databases:
     main:
       engineVersion: "8.4"
@@ -153,7 +185,10 @@ config:
   thanksletter:databaseSecrets:
     secure: v1:iwBR60J9ScYHAmIz:WHyg8cuJugvafZfE2Wh6GrP0vq4PtVI+H0OxKG0TBXSzLhBbCQrNLQL1USEHe4LoS4yn50CrT1ygXfQlLR53Sy53JDelYXJgLmDW5KoO0PyYsYMJ/qyCF0aXqgYus2hXUZq83RLa7J3wxEwwKskKw76IfCWKxqfn8MIiF8krFV7dWftNe6iepF2bCr+p
   thanksletter:distributionSecrets:
-    web:
+    web-dev:
       originVerifyToken:
-        secure: v1:8gFS5Rp8gEYbLTN2:buJmmvopWBbr5qJ/ABoOvIXtuPEBTdqKIagaGrNfODLQeXD/ckZA8Gap0dggoR1/MRLVnhsQhvsdglDHeTYYAA==
+        secure: v1:ak0xnuVWGUD8/RCC:DEW87f8069T0mx7CYLD/Pq37vtDtFEJy1kNVunHE8J4LDfucL3eiHxzVYiyJnz1gIhzVJLovnLHo5lNvXziMsw==
+    web-prod:
+      originVerifyToken:
+        secure: v1:tpCyNIBVO+M/ung6:81buyadiKqG57cbseL9xJt8JPQv6+pgWdDJuPtEvCRZS4hTd9uzIp8m3OO56wd/1o+EwA1q+BqGel/ynebf4CQ==
 encryptionsalt: v1:LYQQQIwtLUA=:v1:xNcqQciK/QR62BLc:68kDMeDEoaMJ7Nw4DlWon6IWDjlXOA==
