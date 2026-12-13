@@ -10,7 +10,7 @@ const DNS = {
 };
 
 const LOAD_BALANCERS: LoadBalancersSpec = {
-  public: { scheme: "internet-facing", subnetGroup: "public", idleTimeout: 60, protect: false },
+  public: { scheme: "internet-facing", subnetGroup: "public", idleTimeout: 60, accessLogs: null, protect: false },
 };
 
 describe("환경 설정 검증", () => {

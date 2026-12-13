@@ -6,6 +6,7 @@ import {
   Certificate,
   Cluster,
   type ContainerPortsSpec,
+  elbAccountId,
   type EcsDeploySpec,
   type EcsDeployTargets,
   type Env,
@@ -22,32 +23,57 @@ import { loadThanksletterConfig } from "./config";
 
 const config = loadThanksletterConfig();
 
+const region = aws.config.requireRegion();
+const accountId = aws.getCallerIdentityOutput().accountId;
+
+const buckets = new Map(
+  Object.entries(config.buckets).map(([key, spec]) => [
+    key,
+    new Bucket(resourceName(`s3-${key}`), {
+      ...spec,
+      bucketName: resourceName(key),
+      logDelivery: spec.logDelivery === null ? null : { principalAccountId: elbAccountId(region), accountId },
+    }),
+  ]),
+);
+
+function requireBucket(key: string): Bucket {
+  const bucket = buckets.get(key);
+  if (bucket === undefined) {
+    throw new Error(`${key} 버킷이 없습니다.`);
+  }
+  return bucket;
+}
+
 const network = new Network(resourceName("network"), config.network);
 const certificate = new Certificate(resourceName("certificate"), config.certificate);
 const loadBalancers = new Map(
-  Object.entries(config.loadBalancers).map(([key, spec]) => [
-    key,
-    new LoadBalancer(resourceName(`alb-${key}`), {
-      ...spec,
-      vpcId: network.vpcId,
-      vpcCidr: config.network.vpcCidr,
-      subnetIds: Object.values(network.subnetIds[spec.subnetGroup]),
-      certificateArn: certificate.certificateArn,
-    }),
-  ]),
+  Object.entries(config.loadBalancers).map(([key, spec]) => {
+    // 로그 버킷 정책이 먼저 적용되어야 ALB가 access logs 설정을 받아들인다.
+    const logBucket = spec.accessLogs === null ? null : requireBucket(spec.accessLogs.bucket);
+    const loadBalancer = new LoadBalancer(
+      resourceName(`alb-${key}`),
+      {
+        ...spec,
+        accessLogs:
+          spec.accessLogs === null || logBucket === null
+            ? null
+            : { bucketName: logBucket.bucketName, prefix: spec.accessLogs.prefix },
+        vpcId: network.vpcId,
+        vpcCidr: config.network.vpcCidr,
+        subnetIds: Object.values(network.subnetIds[spec.subnetGroup]),
+        certificateArn: certificate.certificateArn,
+      },
+      { dependsOn: logBucket === null ? [] : [logBucket] },
+    );
+    return [key, loadBalancer] as const;
+  }),
 );
 
 const repositories = new Map(
   Object.entries(config.repositories).map(([key, spec]) => [
     key,
     new Repository(resourceName(`ecr-${key}`), { ...spec, repositoryName: resourceName(key) }),
-  ]),
-);
-
-const buckets = new Map(
-  Object.entries(config.buckets).map(([key, spec]) => [
-    key,
-    new Bucket(resourceName(`s3-${key}`), { ...spec, bucketName: resourceName(key) }),
   ]),
 );
 
@@ -79,7 +105,6 @@ const cluster = new Cluster(resourceName("cluster"), {
   clusterName: resourceName("cluster"),
   containerInsights: false,
 });
-const region = aws.config.requireRegion();
 const services = new Map(Object.entries(config.services).flatMap(([key, spec]) => {
   const loadBalancer = requireLoadBalancer(spec.loadBalancer);
   const repository = requireRepository(spec.repository);

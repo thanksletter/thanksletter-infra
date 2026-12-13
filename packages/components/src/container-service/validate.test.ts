@@ -63,7 +63,7 @@ const LOAD_BALANCERS = parseLoadBalancersSpec({
   public: { scheme: "internet-facing", subnetGroup: "public", idleTimeout: 120 },
   internal: { scheme: "internal", subnetGroup: "app", idleTimeout: 120 },
 });
-validateLoadBalancersSpec(LOAD_BALANCERS, NETWORK);
+validateLoadBalancersSpec(LOAD_BALANCERS, NETWORK, {});
 
 const REPOSITORIES = parseRepositoriesSpec({
   web: { lifecycleRules: [{ tagStatus: "untagged", expireDays: 7 }] },

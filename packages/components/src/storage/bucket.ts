@@ -9,7 +9,11 @@ const POLICY_VERSION = "2012-10-17";
 const DENY_INSECURE_TRANSPORT = "DenyInsecureTransport";
 const DENY_OUTDATED_TLS = "DenyOutdatedTls";
 const MIN_TLS_VERSION = 1.2;
+const ALLOW_LOG_DELIVERY = "AllowElbLogDelivery";
+const LOG_DELIVERY_ACTION = "s3:PutObject";
+const LOG_DELIVERY_PATH = "AWSLogs";
 const LIFECYCLE_RULE_ID = "noncurrent-versions";
+const EXPIRE_RULE_ID = "current-objects";
 const LIFECYCLE_RULE_STATUS = "Enabled";
 const ABORT_INCOMPLETE_UPLOAD_DAYS = 7;
 
@@ -19,11 +23,23 @@ export type BucketPolicyCondition =
 
 export interface BucketPolicyStatement {
   Sid: string;
-  Effect: "Deny";
-  Principal: "*";
-  Action: "s3:*";
+  Effect: "Allow" | "Deny";
+  Principal: "*" | { AWS: string };
+  Action: string;
   Resource: string[];
-  Condition: BucketPolicyCondition;
+  Condition?: BucketPolicyCondition;
+}
+
+export interface LogDeliveryTarget {
+  // 로그를 보내는 AWS 서비스 계정 (예: 리전별 ELB 계정)
+  principalAccountId: string;
+  // 로그가 만들어지는 내 AWS 계정
+  accountId: string;
+}
+
+export interface BucketLogDeliveryArgs {
+  principalAccountId: string;
+  accountId: pulumi.Input<string>;
 }
 
 export interface BucketPolicyDocument {
@@ -42,7 +58,18 @@ function denyStatement(sid: string, bucketArn: string, condition: BucketPolicyCo
   };
 }
 
-export function bucketPolicyDocument(bucketArn: string): string {
+function logDeliveryStatement(bucketArn: string, target: LogDeliveryTarget): BucketPolicyStatement {
+  return {
+    Sid: ALLOW_LOG_DELIVERY,
+    Effect: "Allow",
+    Principal: { AWS: `arn:aws:iam::${target.principalAccountId}:root` },
+    Action: LOG_DELIVERY_ACTION,
+    // <prefix>/AWSLogs/<내 계정 ID>/ 아래에만 쓸 수 있게 제한한다.
+    Resource: [`${bucketArn}/*/${LOG_DELIVERY_PATH}/${target.accountId}/*`],
+  };
+}
+
+export function bucketPolicyDocument(bucketArn: string, logDelivery: LogDeliveryTarget | null = null): string {
   const document: BucketPolicyDocument = {
     Version: POLICY_VERSION,
     Statement: [
@@ -50,13 +77,15 @@ export function bucketPolicyDocument(bucketArn: string): string {
       denyStatement(DENY_OUTDATED_TLS, bucketArn, {
         NumericLessThan: { "s3:TlsVersion": MIN_TLS_VERSION },
       }),
+      ...(logDelivery === null ? [] : [logDeliveryStatement(bucketArn, logDelivery)]),
     ],
   };
   return JSON.stringify(document);
 }
 
-export interface BucketArgs extends BucketSpec {
+export interface BucketArgs extends Omit<BucketSpec, "logDelivery"> {
   bucketName: string;
+  logDelivery: BucketLogDeliveryArgs | null;
 }
 
 export class Bucket extends pulumi.ComponentResource {
@@ -121,6 +150,16 @@ export class Bucket extends pulumi.ComponentResource {
             },
             abortIncompleteMultipartUpload: { daysAfterInitiation: ABORT_INCOMPLETE_UPLOAD_DAYS },
           },
+          ...(args.expireDays === null
+            ? []
+            : [
+                {
+                  id: EXPIRE_RULE_ID,
+                  status: LIFECYCLE_RULE_STATUS,
+                  filter: {},
+                  expiration: { days: args.expireDays },
+                },
+              ]),
         ],
       },
       { ...kept, dependsOn: [versioning] },
@@ -144,7 +183,14 @@ export class Bucket extends pulumi.ComponentResource {
       `${name}-tls-policy`,
       {
         bucket: bucket.id,
-        policy: bucket.arn.apply(bucketPolicyDocument),
+        policy:
+          args.logDelivery === null
+            ? bucket.arn.apply((arn) => bucketPolicyDocument(arn))
+            : pulumi
+                .all([bucket.arn, args.logDelivery.principalAccountId, args.logDelivery.accountId])
+                .apply(([arn, principalAccountId, accountId]) =>
+                  bucketPolicyDocument(arn, { principalAccountId, accountId }),
+                ),
       },
       { ...kept, dependsOn: [publicAccessBlock] },
     );

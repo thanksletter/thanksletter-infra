@@ -28,6 +28,7 @@ const ARGS: LoadBalancerArgs = {
   scheme: "internet-facing",
   subnetGroup: "public",
   idleTimeout: 60,
+  accessLogs: null,
   protect: false,
   vpcId: "vpc-123",
   vpcCidr: "10.0.0.0/16",
@@ -143,6 +144,24 @@ describe("로드 밸런서 컴포넌트", () => {
     assert.equal(alb.dropInvalidHeaderFields, true);
   });
 
+  it("access logs를 지정하면 지정한 버킷과 경로에 로그를 기록한다.", async () => {
+    const { created } = await createLoadBalancer("logs-on", {
+      ...ARGS,
+      accessLogs: { bucketName: "thanksletter-alb-logs", prefix: "public" },
+    });
+
+    assert.deepEqual(created.loadBalancers[0].accessLogs, {
+      bucket: "thanksletter-alb-logs",
+      prefix: "public",
+      enabled: true,
+    });
+  });
+
+  it("access logs를 지정하지 않으면 로그를 설정하지 않는다.", async () => {
+    const { created } = await createLoadBalancer("logs-off", ARGS);
+
+    assert.equal(created.loadBalancers[0].accessLogs, undefined);
+  });
 
   it("삭제 보호를 활성화하면 ALB 삭제 보호도 활성화한다.", async () => {
     const { created } = await createLoadBalancer("protect-on", { ...ARGS, protect: true });

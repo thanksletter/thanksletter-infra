@@ -40,8 +40,9 @@ export interface ThanksletterConfig {
 export function loadThanksletterConfig(): ThanksletterConfig {
   const config = new pulumi.Config();
   const network = parseNetworkSpec(config.requireObject("network"));
+  const buckets = parseBucketsSpec(config.requireObject("buckets"));
   const loadBalancers = parseLoadBalancersSpec(config.requireObject("loadBalancers"));
-  validateLoadBalancersSpec(loadBalancers, network);
+  validateLoadBalancersSpec(loadBalancers, network, buckets);
   const environments = parseEnvironmentsSpec(config.requireObject("environments"));
   validateEnvironmentsSpec(environments, loadBalancers);
   const certificate = parseCertificateSpec(config.requireObject("certificate"));
@@ -55,7 +56,7 @@ export function loadThanksletterConfig(): ThanksletterConfig {
     certificate,
     loadBalancers,
     repositories,
-    buckets: parseBucketsSpec(config.requireObject("buckets")),
+    buckets,
     githubActionsRoles,
     environments,
     services,

@@ -1,5 +1,5 @@
 import { ConfigErrors, FieldReader, isFields, readNamedEntries } from "../validation";
-import type { BucketSpec, BucketsSpec, NoncurrentVersionsSpec } from "./spec";
+import { type BucketSpec, type BucketsSpec, LOG_DELIVERY_SOURCES, type NoncurrentVersionsSpec } from "./spec";
 
 const ERROR_TITLE = "S3 버킷 설정이 올바르지 않습니다";
 const DEFAULT_VERSIONING = true;
@@ -9,10 +9,13 @@ const MAX_NAME_LENGTH = 50;
 const RESERVED_SUFFIX = "-s3alias";
 const NONCURRENT_EXPIRE_DAYS = { min: 1, max: 3650, fallback: 30 };
 const NONCURRENT_KEEP = { min: 1, max: 100, fallback: 10 };
+const EXPIRE_DAYS = { min: 1, max: 3650, fallback: 30 };
 
 const BUCKET_KEY = {
   versioning: "versioning",
   noncurrentVersions: "noncurrentVersions",
+  expireDays: "expireDays",
+  logDelivery: "logDelivery",
   protect: "protect",
   retainOnDelete: "retainOnDelete",
 } as const satisfies { [K in keyof BucketSpec]-?: K };
@@ -60,6 +63,10 @@ export function parseBucketsSpec(value: unknown, path = "buckets"): BucketsSpec 
         reader.at(BUCKET_KEY.noncurrentVersions),
         errors,
       ),
+      expireDays: reader.has(BUCKET_KEY.expireDays) ? reader.integer(BUCKET_KEY.expireDays, EXPIRE_DAYS) : null,
+      logDelivery: reader.has(BUCKET_KEY.logDelivery)
+        ? reader.oneOf(BUCKET_KEY.logDelivery, LOG_DELIVERY_SOURCES)
+        : null,
       protect: reader.boolean(BUCKET_KEY.protect, DEFAULT_PROTECT),
       retainOnDelete: reader.boolean(BUCKET_KEY.retainOnDelete, DEFAULT_RETAIN_ON_DELETE),
     };

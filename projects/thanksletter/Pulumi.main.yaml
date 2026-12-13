@@ -42,6 +42,9 @@ config:
       scheme: internet-facing
       subnetGroup: public
       idleTimeout: 120
+      accessLogs:
+        bucket: alb-logs
+        prefix: public
       protect: false
   thanksletter:repositories:
     web:
@@ -65,6 +68,12 @@ config:
         keep: 10
       protect: true
       retainOnDelete: true
+    alb-logs:
+      versioning: false
+      expireDays: 30
+      logDelivery: elb
+      protect: false
+      retainOnDelete: false
   thanksletter:githubActionsRoles:
     deploy:
       repository: thanksletter@358311221/thanksletter-infra@1462868869

@@ -47,8 +47,18 @@ const ARGS: BucketArgs = {
   bucketName: "thanksletter-pulumi-state",
   versioning: true,
   noncurrentVersions: { expireDays: 30, keep: 10 },
+  expireDays: null,
+  logDelivery: null,
   protect: false,
   retainOnDelete: false,
+};
+
+const LOG_ARGS: BucketArgs = {
+  ...ARGS,
+  bucketName: "thanksletter-alb-logs",
+  versioning: false,
+  expireDays: 30,
+  logDelivery: { principalAccountId: "600734575887", accountId: "111122223333" },
 };
 
 async function createBucket(name: string, args: BucketArgs): Promise<Created> {
@@ -294,6 +304,22 @@ describe("S3 버킷 컴포넌트", () => {
       assert.deepEqual(rule.abortIncompleteMultipartUpload, { daysAfterInitiation: 7 });
     });
 
+    it("보관 기간을 지정하면 현재 파일도 지정한 일수 뒤 삭제한다.", async () => {
+      const created = await createBucket("bucket-lifecycle-expire", LOG_ARGS);
+      const rules = only(created, LIFECYCLE_TYPE).rules as Inputs[];
+
+      assert.deepEqual(
+        rules.map((rule) => rule.id),
+        ["noncurrent-versions", "current-objects"],
+      );
+      assert.deepEqual(rules[1], {
+        id: "current-objects",
+        status: "Enabled",
+        filter: {},
+        expiration: { days: 30 },
+      });
+    });
+
     it("버전 관리를 적용한 뒤 수명 주기 규칙을 적용한다.", async () => {
       const created = await createBucket("bucket-lifecycle-order", ARGS);
 
@@ -351,6 +377,28 @@ describe("S3 버킷 컴포넌트", () => {
 
       assert.deepEqual(statement(policy, "DenyOutdatedTls").Condition, {
         NumericLessThan: { "s3:TlsVersion": 1.2 },
+      });
+    });
+
+    it("ELB 로그 전송을 허용하면 로그 전송 규칙을 추가한다.", async () => {
+      const policy = policyOf(await createBucket("bucket-policy-log-statements", LOG_ARGS));
+
+      assert.deepEqual(
+        policy.Statement.map((item) => item.Sid),
+        [...STATEMENT_IDS, "AllowElbLogDelivery"],
+      );
+    });
+
+    it("ELB 계정에는 내 계정의 AWSLogs 경로에 파일을 쓰는 권한만 준다.", async () => {
+      const policy = policyOf(await createBucket("bucket-policy-log-delivery", LOG_ARGS));
+      const arn = bucketArn(LOG_ARGS.bucketName);
+
+      assert.deepEqual(statement(policy, "AllowElbLogDelivery"), {
+        Sid: "AllowElbLogDelivery",
+        Effect: "Allow",
+        Principal: { AWS: "arn:aws:iam::600734575887:root" },
+        Action: "s3:PutObject",
+        Resource: [`${arn}/*/AWSLogs/111122223333/*`],
       });
     });
 

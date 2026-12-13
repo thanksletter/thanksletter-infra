@@ -9,6 +9,8 @@ describe("S3 버킷 설정 검증", () => {
         "pulumi-state": {
           versioning: false,
           noncurrentVersions: { expireDays: 60, keep: 5 },
+          expireDays: 90,
+          logDelivery: "elb",
           protect: true,
           retainOnDelete: true,
         },
@@ -17,6 +19,8 @@ describe("S3 버킷 설정 검증", () => {
         "pulumi-state": {
           versioning: false,
           noncurrentVersions: { expireDays: 60, keep: 5 },
+          expireDays: 90,
+          logDelivery: "elb",
           protect: true,
           retainOnDelete: true,
         },
@@ -29,6 +33,8 @@ describe("S3 버킷 설정 검증", () => {
       uploads: {
         versioning: true,
         noncurrentVersions: { expireDays: 30, keep: 10 },
+        expireDays: null,
+        logDelivery: null,
         protect: false,
         retainOnDelete: false,
       },
@@ -69,6 +75,19 @@ describe("S3 버킷 설정 검증", () => {
       () => parseBucketsSpec({ uploads: { noncurrentVersions: { days: 30 } } }),
       /buckets\.uploads\.noncurrentVersions\.days: 허용되지 않은 설정 키/,
     );
+  });
+
+  it("보관 일수가 1~3650 범위를 벗어나면 오류가 발생한다.", () => {
+    for (const expireDays of [0, 3651, 1.5, "30"]) {
+      assert.throws(
+        () => parseBucketsSpec({ logs: { expireDays } }),
+        /buckets\.logs\.expireDays: 1~3650/,
+      );
+    }
+  });
+
+  it("로그 전송 대상이 정해진 값이 아니면 오류가 발생한다.", () => {
+    assert.throws(() => parseBucketsSpec({ logs: { logDelivery: "cloudfront" } }), /buckets\.logs\.logDelivery: elb/);
   });
 
   it("버킷이 하나도 없으면 오류가 발생한다.", () => {

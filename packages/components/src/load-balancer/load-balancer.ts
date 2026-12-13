@@ -19,7 +19,13 @@ const TEXT_CONTENT_TYPE = "text/plain";
 const REDIRECT_ACTION = "redirect";
 const FIXED_RESPONSE_ACTION = "fixed-response";
 
-export interface LoadBalancerArgs extends LoadBalancerSpec {
+export interface LoadBalancerAccessLogsArgs {
+  bucketName: pulumi.Input<string>;
+  prefix: string;
+}
+
+export interface LoadBalancerArgs extends Omit<LoadBalancerSpec, "accessLogs"> {
+  accessLogs: LoadBalancerAccessLogsArgs | null;
   vpcId: pulumi.Input<string>;
   vpcCidr: string;
   subnetIds: pulumi.Input<string>[];
@@ -84,6 +90,10 @@ export class LoadBalancer extends pulumi.ComponentResource {
         idleTimeout: args.idleTimeout,
         dropInvalidHeaderFields: true,
         enableDeletionProtection: args.protect,
+        accessLogs:
+          args.accessLogs === null
+            ? undefined
+            : { bucket: args.accessLogs.bucketName, prefix: args.accessLogs.prefix, enabled: true },
         tags: { Name: name },
       },
       protectedChild,
