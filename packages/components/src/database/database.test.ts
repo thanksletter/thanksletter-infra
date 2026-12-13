@@ -11,6 +11,8 @@ const ARGS: DatabaseArgs = {
   maxAllocatedStorage: 100,
   backupRetentionDays: 7,
   parameters: { character_set_server: "utf8mb4", time_zone: "Asia/Seoul" },
+  logExports: ["error", "slowquery"],
+  logRetentionDays: 7,
   vpcId: "vpc-123",
   subnetIds: ["subnet-db-a", "subnet-db-c"],
   clientSecurityGroupIds: ["sg-api-dev", "sg-api-prod"],
@@ -121,6 +123,14 @@ describe("데이터베이스", () => {
       assert.equal(window, "wed:22:00-wed:23:00");
     });
 
+    it("지정한 로그를 CloudWatch로 내보낸다.", async () => {
+      const database = new Database("db-log-exports", ARGS);
+
+      const logExports = await valueOf(database.instance.enabledCloudwatchLogsExports);
+
+      assert.deepEqual(logExports, ["error", "slowquery"]);
+    });
+
     it("삭제할 때 마지막 스냅샷을 남긴다.", async () => {
       const database = new Database("db-final-snapshot", ARGS);
 
@@ -145,6 +155,27 @@ describe("데이터베이스", () => {
       const deletionProtection = await valueOf(database.instance.deletionProtection);
 
       assert.equal(deletionProtection, true);
+    });
+  });
+
+  describe("CloudWatch 로그 그룹", () => {
+    it("내보낼 로그마다 로그 그룹을 생성한다.", async () => {
+      const database = new Database("db-log-groups", ARGS);
+
+      const names = await Promise.all(database.logGroups.map((group) => valueOf(group.name)));
+
+      assert.deepEqual(names, [
+        "/aws/rds/instance/thanksletter-main/error",
+        "/aws/rds/instance/thanksletter-main/slowquery",
+      ]);
+    });
+
+    it("지정한 기간만 보관한다.", async () => {
+      const database = new Database("db-log-retention", ARGS);
+
+      const retention = await valueOf(database.logGroups[0].retentionInDays);
+
+      assert.equal(retention, 7);
     });
   });
 

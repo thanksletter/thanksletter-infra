@@ -87,6 +87,8 @@ describe("데이터베이스 설정", () => {
         maxAllocatedStorage: 0,
         backupRetentionDays: 7,
         parameters: {},
+        logExports: [],
+        logRetentionDays: 7,
         clients: [],
         protect: false,
       });
@@ -117,6 +119,32 @@ describe("데이터베이스 설정", () => {
       assert.throws(
         () => parseDatabasesSpec({ main: { ...DATABASE, parameters: { "max-Connections": "200" } } }),
         /databases\.main\.parameters\.max-Connections: 파라미터 이름은/,
+      );
+    });
+  });
+
+  describe("CloudWatch로 내보낼 로그를 지정하면", () => {
+    it("지정한 로그 종류를 읽는다.", () => {
+      const databases = parseDatabasesSpec({ main: { ...DATABASE, logExports: ["error", "slowquery"] } });
+
+      assert.deepEqual(databases.main.logExports, ["error", "slowquery"]);
+    });
+  });
+
+  describe("지원하지 않는 로그 종류를 지정하면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => parseDatabasesSpec({ main: { ...DATABASE, logExports: ["query"] } }),
+        /databases\.main\.logExports\[0\]: audit, error, general, slowquery, iam-db-auth-error 중 하나여야 합니다/,
+      );
+    });
+  });
+
+  describe("로그 보관 기간을 CloudWatch가 지원하지 않는 값으로 지정하면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => parseDatabasesSpec({ main: { ...DATABASE, logRetentionDays: 10 } }),
+        /databases\.main\.logRetentionDays: 1, 3, 5, 7/,
       );
     });
   });

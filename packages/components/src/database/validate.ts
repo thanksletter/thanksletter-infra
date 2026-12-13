@@ -1,4 +1,4 @@
-import type { ServicesSpec } from "../container-service";
+import { LOG_RETENTION_DAYS, type ServicesSpec } from "../container-service";
 import type { NetworkSpec } from "../network";
 import { ConfigErrors, FieldReader, isFields, readNamedEntries } from "../validation";
 import type { DatabaseSecretSpec, DatabaseSecretsSpec, DatabaseSpec, DatabasesSpec } from "./spec";
@@ -17,6 +17,8 @@ const MAX_ALLOCATED_STORAGE = { min: 0, max: 65536, fallback: 0 };
 const BACKUP_RETENTION_DAYS = { min: 1, max: 35, fallback: 7 };
 const DATABASE_PORT = { min: 1150, max: 65535, fallback: 1150 };
 const OPTIONAL_LIST = 0;
+const ANY_DAYS = { min: 0, max: Number.MAX_SAFE_INTEGER, fallback: 7 };
+const LOG_EXPORTS = ["audit", "error", "general", "slowquery", "iam-db-auth-error"];
 const MIN_AZS = 2;
 const ISOLATED_EGRESS = "none";
 const DEFAULT_PROTECT = false;
@@ -29,6 +31,8 @@ const DATABASE_KEY = {
   subnetGroup: "subnetGroup",
   backupRetentionDays: "backupRetentionDays",
   parameters: "parameters",
+  logExports: "logExports",
+  logRetentionDays: "logRetentionDays",
   clients: "clients",
   protect: "protect",
 } as const satisfies { [K in keyof DatabaseSpec]-?: K };
@@ -90,6 +94,24 @@ function parseParameters(reader: FieldReader, value: unknown): Record<string, st
   return parameters;
 }
 
+function parseLogExports(reader: FieldReader): string[] {
+  const logExports = reader.stringList(DATABASE_KEY.logExports, OPTIONAL_LIST);
+  logExports.forEach((logExport, index) => {
+    if (!LOG_EXPORTS.includes(logExport)) {
+      reader.errors.add(`${reader.at(DATABASE_KEY.logExports)}[${index}]: ${LOG_EXPORTS.join(", ")} 중 하나여야 합니다.`);
+    }
+  });
+  return logExports;
+}
+
+function parseLogRetentionDays(reader: FieldReader): number {
+  const days = reader.integer(DATABASE_KEY.logRetentionDays, ANY_DAYS);
+  if (!LOG_RETENTION_DAYS.includes(days)) {
+    reader.errors.add(`${reader.at(DATABASE_KEY.logRetentionDays)}: ${LOG_RETENTION_DAYS.join(", ")} 중 하나여야 합니다.`);
+  }
+  return days;
+}
+
 export function parseDatabasesSpec(value: unknown, path = "databases"): DatabasesSpec {
   const errors = new ConfigErrors();
   const specs: DatabasesSpec = {};
@@ -105,6 +127,8 @@ export function parseDatabasesSpec(value: unknown, path = "databases"): Database
       subnetGroup: reader.string(DATABASE_KEY.subnetGroup),
       backupRetentionDays: reader.integer(DATABASE_KEY.backupRetentionDays, BACKUP_RETENTION_DAYS),
       parameters: parseParameters(reader, entry[DATABASE_KEY.parameters]),
+      logExports: parseLogExports(reader),
+      logRetentionDays: parseLogRetentionDays(reader),
       clients: reader.stringList(DATABASE_KEY.clients, OPTIONAL_LIST),
       protect: reader.boolean(DATABASE_KEY.protect, DEFAULT_PROTECT),
     };
