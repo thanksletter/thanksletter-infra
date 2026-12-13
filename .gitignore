@@ -3,6 +3,7 @@ node_modules/
 bin/
 dist/
 *.tsbuildinfo
+lcov.info
 npm-debug.log*
 
 ### Pulumi ###
