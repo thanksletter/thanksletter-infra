@@ -23,7 +23,7 @@ fail() {
 }
 
 usage() {
-  echo "사용법: bash scripts/db-access.sh [setup | tunnel [로컬 포트] | redis-tunnel <dev|prod> [로컬 포트] | redis-password <dev|prod>]"
+  echo "사용법: bash scripts/db-access.sh [setup | tunnel [로컬 포트] | db-token | redis-tunnel <dev|prod> [로컬 포트] | redis-password <dev|prod>]"
 }
 
 require_command() {
@@ -88,6 +88,16 @@ memory_password() {
     --query SecretString --output text
 }
 
+database_user() {
+  aws_cli sts get-caller-identity --query Arn --output text | sed 's#.*/##'
+}
+
+database_token() {
+  local address port
+  read -r address port <<<"$(database_endpoint)"
+  aws_cli rds generate-db-auth-token --hostname "$address" --port "$port" --username "$(database_user)"
+}
+
 proxy_command() {
   local tool_path
   tool_path="$(dirname "$(command -v aws)"):$(dirname "$(command -v session-manager-plugin)"):/usr/bin:/bin"
@@ -142,7 +152,8 @@ setup() {
   echo "IntelliJ 데이터 소스 설정"
   echo "  General  Host: $address"
   echo "           Port: $port"
-  echo "           User, Password: 개인 MySQL 계정"
+  echo "           Authentication: AWS IAM, Profile: $PROFILE"
+  echo "           User: $(database_user)"
   echo "  SSH/SSL  Use SSH tunnel 선택 후 SSH 설정을 OpenSSH config and authentication agent 로 지정하고 Host 에 $HOST_ALIAS 입력"
   echo
   local env
@@ -187,6 +198,17 @@ redis_tunnel() {
   open_tunnel "$local_port" "$address" "$port"
 }
 
+db_token() {
+  ensure_profile
+  ensure_login
+  if command -v pbcopy >/dev/null; then
+    database_token | tr -d '\n' | pbcopy
+    echo "MySQL 접속 토큰을 클립보드에 복사했습니다. 15분 동안 사용할 수 있습니다."
+  else
+    database_token
+  fi
+}
+
 redis_password() {
   local env="$1"
   require_memory_env "$env"
@@ -203,6 +225,7 @@ redis_password() {
 case "${1:-setup}" in
   setup) setup ;;
   tunnel) tunnel "${2:-}" ;;
+  db-token) db_token ;;
   redis-tunnel) redis_tunnel "${2:-}" "${3:-}" ;;
   redis-password) redis_password "${2:-}" ;;
   *) usage; exit 1 ;;
