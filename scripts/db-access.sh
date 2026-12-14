@@ -91,12 +91,11 @@ memory_password() {
 proxy_command() {
   local tool_path
   tool_path="$(dirname "$(command -v aws)"):$(dirname "$(command -v session-manager-plugin)"):/usr/bin:/bin"
-  printf "sh -c 'PATH=%s; aws ec2-instance-connect send-ssh-public-key --profile %s --region %s --instance-id %%h --instance-os-user %%r --ssh-public-key file://%s.pub >/dev/null && exec aws ssm start-session --profile %s --region %s --target %%h --document-name AWS-StartSSHSession --parameters portNumber=%%p'" \
-    "$tool_path" "$PROFILE" "$REGION" "$KEY_PATH" "$PROFILE" "$REGION"
+  printf "sh -c 'PATH=%s; id=\$(aws ec2 describe-instances --profile %s --region %s --filters Name=tag:Name,Values=%s Name=instance-state-name,Values=running --query Reservations[0].Instances[0].InstanceId --output text) && aws ec2-instance-connect send-ssh-public-key --profile %s --region %s --instance-id \$id --instance-os-user %%r --ssh-public-key file://%s.pub >/dev/null && exec aws ssm start-session --profile %s --region %s --target \$id --document-name AWS-StartSSHSession --parameters portNumber=%%p'" \
+    "$tool_path" "$PROFILE" "$REGION" "$BASTION_NAME" "$PROFILE" "$REGION" "$KEY_PATH" "$PROFILE" "$REGION"
 }
 
 write_ssh_config() {
-  local instance_id="$1"
   local current=""
   touch "$SSH_CONFIG"
   chmod 0600 "$SSH_CONFIG"
@@ -109,10 +108,13 @@ write_ssh_config() {
     [[ -n "$current" ]] && printf '%s\n\n' "$current"
     echo "$BLOCK_START"
     echo "Host $HOST_ALIAS"
-    echo "  HostName $instance_id"
+    echo "  HostName $BASTION_NAME"
     echo "  User $OS_USER"
     echo "  IdentityFile $KEY_PATH"
     echo "  IdentitiesOnly yes"
+    echo "  StrictHostKeyChecking no"
+    echo "  UserKnownHostsFile /dev/null"
+    echo "  LogLevel ERROR"
     echo "  ServerAliveInterval 30"
     echo "  ProxyCommand $(proxy_command)"
     echo "$BLOCK_END"
@@ -127,7 +129,8 @@ prepare() {
   ensure_profile
   ensure_login
   ensure_key
-  write_ssh_config "$(bastion_id)"
+  bastion_id >/dev/null
+  write_ssh_config
 }
 
 setup() {
