@@ -15,6 +15,7 @@ const USER_SECRET_ERROR_TITLE = "접근 사용자 비밀 설정이 올바르지 
 const SESSION_HOURS = { min: 1, max: 12, fallback: 8 };
 const MIN_BASTIONS = 1;
 const MIN_GROUPS = 1;
+const MAX_USER_NAME_LENGTH = 32;
 const WHITESPACE_PATTERN = /\s/;
 
 const GROUP_KEY = {
@@ -70,9 +71,13 @@ export function validateAccessGroupsSpec(
 }
 
 export function parseAccessUsersSpec(value: unknown, path = "accessUsers"): AccessUsersSpec {
-  return parseNamedSpecs(value, path, USER_KEYS, USER_ERROR_TITLE, (reader) => ({
-    groups: reader.stringList(USER_KEY.groups, MIN_GROUPS),
-  }));
+  return parseNamedSpecs(value, path, USER_KEYS, USER_ERROR_TITLE, (reader) => {
+    const userName = reader.path.slice(path.length + 1);
+    if (userName.length > MAX_USER_NAME_LENGTH) {
+      reader.errors.add(`${reader.path}: MySQL 계정 이름으로 사용하므로 ${MAX_USER_NAME_LENGTH}자 이하여야 합니다.`);
+    }
+    return { groups: reader.stringList(USER_KEY.groups, MIN_GROUPS) };
+  });
 }
 
 export function validateAccessUsersSpec(
