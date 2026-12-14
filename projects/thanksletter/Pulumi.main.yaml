@@ -319,6 +319,8 @@ config:
       logRetentionDays: 7
       clients:
         - api
+      iamAuthentication: true
+      applyImmediately: true
       protect: true
   thanksletter:memories:
     main:

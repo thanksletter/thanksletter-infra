@@ -33,6 +33,8 @@ const DATABASE_KEY = {
   logExports: "logExports",
   logRetentionDays: "logRetentionDays",
   clients: "clients",
+  iamAuthentication: "iamAuthentication",
+  applyImmediately: "applyImmediately",
   protect: "protect",
 } as const satisfies { [K in keyof DatabaseSpec]-?: K };
 const DATABASE_KEYS: readonly string[] = Object.values(DATABASE_KEY);
@@ -114,6 +116,8 @@ export function parseDatabasesSpec(value: unknown, path = "databases"): Database
     logExports: parseLogExports(reader),
     logRetentionDays: readLogRetentionDays(reader, DATABASE_KEY.logRetentionDays),
     clients: reader.stringList(DATABASE_KEY.clients, OPTIONAL_LIST),
+    iamAuthentication: reader.boolean(DATABASE_KEY.iamAuthentication, false),
+    applyImmediately: reader.boolean(DATABASE_KEY.applyImmediately, false),
     protect: reader.boolean(DATABASE_KEY.protect, DEFAULT_PROTECT),
   }));
 }

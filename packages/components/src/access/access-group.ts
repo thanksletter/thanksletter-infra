@@ -6,6 +6,12 @@ const SSH_SESSION_DOCUMENT = "AWS-StartSSHSession";
 const BASTION_OS_USER = "ec2-user";
 const GROUP_PRINCIPAL = "GROUP";
 const ACCOUNT_TARGET = "AWS_ACCOUNT";
+export const USER_NAME_TAG = "userName";
+const USER_NAME_SOURCE = "${path:userName}";
+
+export function databaseUserArn(region: string, accountId: string, resourceId: string): string {
+  return `arn:aws:rds-db:${region}:${accountId}:dbuser:${resourceId}/\${aws:PrincipalTag/${USER_NAME_TAG}}`;
+}
 
 export interface BastionAccessPolicyStatement {
   Effect: "Allow";
@@ -31,6 +37,7 @@ export interface BastionTargets {
   instanceArns: string[];
   secretArns: string[];
   parameterArns: string[];
+  databaseUserArns: string[];
 }
 
 function readStatements(targets: BastionTargets): BastionAccessPolicyStatement[] {
@@ -40,6 +47,9 @@ function readStatements(targets: BastionTargets): BastionAccessPolicyStatement[]
       : []),
     ...(targets.parameterArns.length > 0
       ? [{ Effect: "Allow" as const, Action: ["ssm:GetParameter"], Resource: targets.parameterArns }]
+      : []),
+    ...(targets.databaseUserArns.length > 0
+      ? [{ Effect: "Allow" as const, Action: ["rds-db:connect"], Resource: targets.databaseUserArns }]
       : []),
   ];
 }
@@ -86,6 +96,7 @@ export interface AccessGroupArgs extends Omit<AccessGroupSpec, "bastions"> {
   bastionInstanceArns: pulumi.Input<string>[];
   secretArns: pulumi.Input<string>[];
   parameterArns: pulumi.Input<string>[];
+  databaseResourceIds: pulumi.Input<string>[];
 }
 
 export class AccessGroup extends pulumi.ComponentResource {
@@ -127,9 +138,22 @@ export class AccessGroup extends pulumi.ComponentResource {
         instanceArn: args.instanceArn,
         permissionSetArn: this.permissionSet.arn,
         inlinePolicy: pulumi
-          .all([pulumi.all(args.bastionInstanceArns), pulumi.all(args.secretArns), pulumi.all(args.parameterArns)])
-          .apply(([instanceArns, secretArns, parameterArns]) =>
-            JSON.stringify(bastionAccessPolicyDocument(args.region, { instanceArns, secretArns, parameterArns })),
+          .all([
+            pulumi.all(args.bastionInstanceArns),
+            pulumi.all(args.secretArns),
+            pulumi.all(args.parameterArns),
+            pulumi.all(args.databaseResourceIds),
+            args.accountId,
+          ])
+          .apply(([instanceArns, secretArns, parameterArns, resourceIds, accountId]) =>
+            JSON.stringify(
+              bastionAccessPolicyDocument(args.region, {
+                instanceArns,
+                secretArns,
+                parameterArns,
+                databaseUserArns: resourceIds.map((resourceId) => databaseUserArn(args.region, accountId, resourceId)),
+              }),
+            ),
           ),
       },
       child,
@@ -149,5 +173,28 @@ export class AccessGroup extends pulumi.ComponentResource {
 
     this.groupId = this.group.groupId;
     this.registerOutputs({ groupId: this.groupId });
+  }
+}
+
+export interface AccessAttributesArgs {
+  instanceArn: pulumi.Input<string>;
+}
+
+export class AccessAttributes extends pulumi.ComponentResource {
+  static readonly TYPE = "thanksletter:access:AccessAttributes";
+
+  readonly attributes: aws.ssoadmin.InstanceAccessControlAttributes;
+
+  constructor(name: string, args: AccessAttributesArgs, opts?: pulumi.ComponentResourceOptions) {
+    super(AccessAttributes.TYPE, name, {}, opts);
+    this.attributes = new aws.ssoadmin.InstanceAccessControlAttributes(
+      name,
+      {
+        instanceArn: args.instanceArn,
+        attributes: [{ key: USER_NAME_TAG, values: [{ sources: [USER_NAME_SOURCE] }] }],
+      },
+      { parent: this },
+    );
+    this.registerOutputs({});
   }
 }
