@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
+  ACL_SCRIPT_PATH,
+  ACL_SYNC_SCRIPT_PATH,
   bootScript,
   ARTIFACTS_FILE_PATH,
   COMPOSE_FILE_PATH,
@@ -193,9 +196,9 @@ describe("설정 스크립트", () => {
   });
 
   it("Secrets Manager는 VPC 엔드포인트로만 호출한다.", () => {
-    const script = readFileSync(SETUP_SCRIPT_PATH, "utf8");
+    const scripts = [SETUP_SCRIPT_PATH, ACL_SCRIPT_PATH, ACL_SYNC_SCRIPT_PATH].map((path) => readFileSync(path, "utf8"));
 
-    assert.doesNotMatch(script, /aws secretsmanager (?!--endpoint-url)/);
+    assert.ok(scripts.every((script) => !/aws secretsmanager (?!--endpoint-url)/.test(script)));
   });
 
   it("환경마다 설정 값을 따로 읽어 실행한다.", () => {
@@ -210,16 +213,18 @@ describe("설정 스크립트", () => {
     assert.match(script, /docker compose -p "\$project" down/);
   });
 
-  it("비밀번호가 없을 때만 새로 생성한다.", () => {
-    const script = readFileSync(SETUP_SCRIPT_PATH, "utf8");
+  it("비밀번호는 생성하지 않고 조회만 한다.", () => {
+    const scripts = [SETUP_SCRIPT_PATH, ACL_SCRIPT_PATH, ACL_SYNC_SCRIPT_PATH].map((path) => readFileSync(path, "utf8"));
 
-    assert.match(script, /if \[\[ "\$versions" != "0" \]\]; then\n {4}return/);
+    assert.ok(scripts.every((script) => !/get-random-password|put-secret-value/.test(script)));
   });
 
-  it("디스크에는 비밀번호 대신 해시만 저장한다.", () => {
+  it("Redis를 재시작하지 않고 비밀번호 변경을 반영하도록 주기적으로 ACL을 동기화한다.", () => {
     const script = readFileSync(SETUP_SCRIPT_PATH, "utf8");
 
-    assert.match(script, /printf 'user default on #%s ~\* &\* \+@all\\n' "\$password_hash"/);
+    assert.match(script, /^readonly ACL_SYNC_INTERVAL=30s$/m);
+    assert.match(script, /ExecStart=\/bin\/bash \$APP_DIR\/sync-acl\.sh/);
+    assert.match(script, /systemctl enable --now "\$ACL_SYNC_UNIT\.timer"/);
   });
 
   it("실행 명령을 화면에 출력하지 않는다.", () => {
@@ -255,6 +260,8 @@ describe("부팅 스크립트", () => {
       settingsEnv(ARGS),
       readFileSync(ARTIFACTS_FILE_PATH, "utf8"),
       readFileSync(COMPOSE_FILE_PATH, "utf8"),
+      readFileSync(ACL_SCRIPT_PATH, "utf8"),
+      readFileSync(ACL_SYNC_SCRIPT_PATH, "utf8"),
       readFileSync(SETUP_SCRIPT_PATH, "utf8"),
       redisEnv(DEV),
       redisConfig(DEV),
@@ -287,5 +294,93 @@ describe("EC2 사용자 데이터", () => {
     const userData = memoryUserData(ARGS);
 
     assert.ok(Buffer.byteLength(userData) < USER_DATA_LIMIT_BYTES);
+  });
+});
+
+const CURRENT_PASSWORD = "current-password";
+const PREVIOUS_PASSWORD = "previous-password";
+
+interface AclRun {
+  status: number | null;
+  stdout: string;
+}
+
+function runAcl(command: string, passwords: Record<string, string>, acceptedPassword = ""): AclRun {
+  const stub = [
+    `. "${ACL_SCRIPT_PATH}"`,
+    "secret_value() {",
+    '  case "$1" in',
+    ...Object.entries(passwords).map(([stage, value]) => `    ${stage}) printf '%s' '${value}' ;;`),
+    "    *) return 1 ;;",
+    "  esac",
+    "}",
+    "docker() {",
+    `  if [[ "$REDISCLI_AUTH" == '${acceptedPassword}' ]]; then echo OK; else echo 'WRONGPASS'; fi`,
+    "}",
+    "PROJECT_PREFIX=thanksletter-redis- REDIS_ENV=dev REDIS_PORT=16379",
+    command,
+  ].join("\n");
+  const result = spawnSync("bash", ["-c", stub]);
+  return { status: result.status, stdout: result.stdout.toString() };
+}
+
+function hashOf(password: string): string {
+  return createHash("sha256").update(password).digest("hex");
+}
+
+describe("ACL 동기화", () => {
+  it("bash 문법 오류가 없다.", () => {
+    const results = [ACL_SCRIPT_PATH, ACL_SYNC_SCRIPT_PATH].map((path) => spawnSync("bash", ["-n", path]));
+
+    assert.ok(results.every((result) => result.status === 0));
+  });
+
+  it("현재 비밀번호와 직전 비밀번호를 모두 허용한다.", () => {
+    const result = runAcl("acl_content", { AWSCURRENT: CURRENT_PASSWORD, AWSPREVIOUS: PREVIOUS_PASSWORD });
+
+    assert.equal(
+      result.stdout,
+      `user default on #${hashOf(CURRENT_PASSWORD)} #${hashOf(PREVIOUS_PASSWORD)} ~* &* +@all\n`,
+    );
+  });
+
+  it("직전 비밀번호가 없으면 현재 비밀번호만 허용한다.", () => {
+    const result = runAcl("acl_content", { AWSCURRENT: CURRENT_PASSWORD });
+
+    assert.equal(result.stdout, `user default on #${hashOf(CURRENT_PASSWORD)} ~* &* +@all\n`);
+  });
+
+  it("현재 비밀번호를 조회하지 못하면 실패한다.", () => {
+    const result = runAcl("acl_content", {});
+
+    assert.notEqual(result.status, 0);
+  });
+
+  it("실행 중인 Redis가 허용하는 비밀번호로 ACL을 다시 불러온다.", () => {
+    const result = runAcl(
+      "reload_acl",
+      { AWSCURRENT: CURRENT_PASSWORD, AWSPREVIOUS: PREVIOUS_PASSWORD },
+      CURRENT_PASSWORD,
+    );
+
+    assert.equal(result.status, 0);
+  });
+
+  it("어느 비밀번호로도 접속하지 못하면 실패한다.", () => {
+    const result = runAcl("reload_acl", { AWSCURRENT: CURRENT_PASSWORD, AWSPREVIOUS: PREVIOUS_PASSWORD }, "other");
+
+    assert.notEqual(result.status, 0);
+  });
+
+  it("ACL을 다시 불러오지 못하면 이전 ACL 파일로 되돌린다.", () => {
+    const script = readFileSync(ACL_SYNC_SCRIPT_PATH, "utf8");
+
+    assert.match(script, /if ! reload_acl; then\n {6}printf '%s\\n' "\$previous" >"\$env_dir\/users\.acl"/);
+  });
+
+  it("Redis를 재시작하지 않는다.", () => {
+    const script = readFileSync(ACL_SYNC_SCRIPT_PATH, "utf8");
+
+    assert.doesNotMatch(script, /docker compose|restart/);
   });
 });

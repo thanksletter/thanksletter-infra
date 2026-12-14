@@ -6,6 +6,8 @@ export const FILES_DIR = join(__dirname, "files");
 export const SETUP_SCRIPT_PATH = join(FILES_DIR, "setup.sh");
 export const COMPOSE_FILE_PATH = join(FILES_DIR, "compose.yaml");
 export const ARTIFACTS_FILE_PATH = join(FILES_DIR, "artifact-versions.sh");
+export const ACL_SCRIPT_PATH = join(FILES_DIR, "acl.sh");
+export const ACL_SYNC_SCRIPT_PATH = join(FILES_DIR, "sync-acl.sh");
 export const APP_DIR = "/opt/thanksletter-redis";
 export const ENVS_DIR = `${APP_DIR}/envs`;
 
@@ -76,6 +78,8 @@ export function bootScript(args: MemoryUserDataArgs): string {
     writeFile(`${APP_DIR}/settings.env`, settingsEnv(args)),
     writeFile(`${APP_DIR}/artifact-versions.sh`, readFileSync(ARTIFACTS_FILE_PATH, "utf8")),
     writeFile(`${APP_DIR}/compose.yaml`, readFileSync(COMPOSE_FILE_PATH, "utf8")),
+    writeFile(`${APP_DIR}/acl.sh`, readFileSync(ACL_SCRIPT_PATH, "utf8")),
+    writeFile(`${APP_DIR}/sync-acl.sh`, readFileSync(ACL_SYNC_SCRIPT_PATH, "utf8")),
     writeFile(`${APP_DIR}/setup.sh`, readFileSync(SETUP_SCRIPT_PATH, "utf8")),
     ...args.instances.flatMap((instance) => [
       `install -d -m 0700 "${ENVS_DIR}/${instance.env}"`,

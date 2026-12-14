@@ -129,6 +129,7 @@ export interface FargateServiceArgs
   originVerify: OriginVerify | null;
   environmentVariables: pulumi.Input<Record<string, string>>;
   secretArnVariables: Record<string, pulumi.Input<string>>;
+  redeployTriggers: Record<string, pulumi.Input<string>>;
 }
 
 export class FargateService extends pulumi.ComponentResource {
@@ -404,6 +405,8 @@ export class FargateService extends pulumi.ComponentResource {
         deploymentMinimumHealthyPercent: DEPLOYMENT_PERCENT.minimumHealthy,
         deploymentMaximumPercent: DEPLOYMENT_PERCENT.maximum,
         propagateTags: PROPAGATE_FROM_SERVICE,
+        forceNewDeployment: Object.keys(args.redeployTriggers).length > 0,
+        triggers: args.redeployTriggers,
         tags: { Name: args.serviceName },
       },
       {

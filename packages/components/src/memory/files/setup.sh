@@ -7,13 +7,16 @@ readonly ENVS_DIR="$APP_DIR/envs"
 readonly PROJECT_PREFIX=thanksletter-redis-
 readonly DATA_DIR=/var/lib/thanksletter-redis
 readonly REDIS_UID=999
-readonly PASSWORD_LENGTH=40
 readonly COMPOSE_PATH=/usr/local/lib/docker/cli-plugins/docker-compose
 
+readonly ACL_SYNC_UNIT=thanksletter-redis-acl
+readonly ACL_SYNC_INTERVAL=30s
+
 set -a
-. /opt/thanksletter-redis/settings.env
-. /opt/thanksletter-redis/artifact-versions.sh
+. "$APP_DIR/settings.env"
+. "$APP_DIR/artifact-versions.sh"
 set +a
+. "$APP_DIR/acl.sh"
 
 readonly COMPOSE_KEY="redis/compose/$COMPOSE_VERSION/docker-compose-linux-aarch64"
 readonly REDIS_IMAGE_KEY="redis/images/${REDIS_IMAGE_ID#sha256:}.tar"
@@ -78,32 +81,6 @@ load_redis_image() {
   [[ "$(docker image inspect --format '{{.Id}}' "$REDIS_IMAGE")" == "$REDIS_IMAGE_ID" ]]
 }
 
-secrets() {
-  aws secretsmanager --endpoint-url "$SECRETS_ENDPOINT_URL" "$@"
-}
-
-ensure_password() {
-  local versions
-  versions=$(secrets list-secret-version-ids --secret-id "$SECRET_ARN" --query "length(Versions)" --output text)
-  if [[ "$versions" != "0" ]]; then
-    return
-  fi
-  local secret_file
-  secret_file=$(mktemp -p /run)
-  secrets get-random-password --password-length "$PASSWORD_LENGTH" --exclude-punctuation \
-    --require-each-included-type --query RandomPassword --output text | tr -d '\n' >"$secret_file"
-  secrets put-secret-value --secret-id "$SECRET_ARN" --secret-string "file://$secret_file" >/dev/null
-  rm -f "$secret_file"
-}
-
-write_acl() {
-  local env_dir="$1"
-  local password_hash
-  password_hash=$(secrets get-secret-value --secret-id "$SECRET_ARN" --query SecretString --output text \
-    | tr -d '\n' | sha256sum | cut -d ' ' -f 1)
-  printf 'user default on #%s ~* &* +@all\n' "$password_hash" >"$env_dir/users.acl"
-}
-
 start_redis() {
   local env_dir="$1"
   install -d -m 0700 -o "$REDIS_UID" "$DATA_DIR/$REDIS_ENV"
@@ -118,10 +95,36 @@ start_environment() {
     set -a
     . "$env_dir/redis.env"
     set +a
-    ensure_password
     write_acl "$env_dir"
     start_redis "$env_dir"
   )
+}
+
+install_acl_sync() {
+  cat >"/etc/systemd/system/$ACL_SYNC_UNIT.service" <<UNIT
+[Unit]
+Description=Thanksletter Redis ACL sync
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash $APP_DIR/sync-acl.sh
+UNIT
+  cat >"/etc/systemd/system/$ACL_SYNC_UNIT.timer" <<UNIT
+[Unit]
+Description=Thanksletter Redis ACL sync timer
+
+[Timer]
+OnActiveSec=$ACL_SYNC_INTERVAL
+OnUnitActiveSec=$ACL_SYNC_INTERVAL
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target
+UNIT
+  systemctl daemon-reload
+  systemctl enable --now "$ACL_SYNC_UNIT.timer"
 }
 
 stop_removed_environments() {
@@ -141,3 +144,4 @@ for env_dir in "$ENVS_DIR"/*/; do
   start_environment "${env_dir%/}"
 done
 stop_removed_environments
+install_acl_sync

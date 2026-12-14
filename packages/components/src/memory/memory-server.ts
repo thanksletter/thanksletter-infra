@@ -1,5 +1,6 @@
 import * as aws from "@pulumi/aws";
 import * as pulumi from "@pulumi/pulumi";
+import * as random from "@pulumi/random";
 import type { Env } from "../env";
 import type { MemoryInstanceSpec, MemorySecretSpec, MemorySpec } from "./spec";
 import { memoryUserData } from "./user-data";
@@ -20,8 +21,9 @@ const STANDARD_CPU_CREDITS = "standard";
 const DEFAULT_AUTO_RECOVERY = "default";
 const STOP_ON_SHUTDOWN = "stop";
 const SECRET_RECOVERY_DAYS = 30;
+const PASSWORD_LENGTH = 40;
+const DEFAULT_PASSWORD_VERSION = 1;
 const IGNORED_INSTANCE_CHANGES = ["ami"];
-const ANY_RESOURCE = "*";
 
 export interface InstanceRoleTrustPolicyDocument {
   Version: "2012-10-17";
@@ -79,14 +81,9 @@ export function memoryPolicyDocument(secretArns: string[], artifactBucketArn: st
     Statement: [
       {
         Effect: "Allow",
-        Action: [
-          "secretsmanager:GetSecretValue",
-          "secretsmanager:ListSecretVersionIds",
-          "secretsmanager:PutSecretValue",
-        ],
+        Action: ["secretsmanager:GetSecretValue"],
         Resource: secretArns,
       },
-      { Effect: "Allow", Action: ["secretsmanager:GetRandomPassword"], Resource: ANY_RESOURCE },
       { Effect: "Allow", Action: ["s3:GetObject"], Resource: [`${artifactBucketArn}/${ARTIFACT_PREFIX}/*`] },
     ],
   };
@@ -129,6 +126,7 @@ export class MemoryServer extends pulumi.ComponentResource {
   readonly securityGroupId: pulumi.Output<string>;
   readonly endpoint: pulumi.Output<string>;
   readonly secretArns: Partial<Record<Env, pulumi.Output<string>>>;
+  readonly secretVersionIds: Partial<Record<Env, pulumi.Output<string>>>;
   private readonly resourceName: string;
   private readonly settings: pulumi.Output<MemorySecretSpec>;
 
@@ -157,6 +155,31 @@ export class MemoryServer extends pulumi.ComponentResource {
         ] as const,
     );
     this.secrets = Object.fromEntries(secrets);
+    const versions = secrets.map(
+      ([env, secret]) =>
+        [
+          env,
+          new aws.secretsmanager.SecretVersion(
+            `${name}-${env}-password`,
+            {
+              secretId: secret.id,
+              secretString: new random.RandomPassword(
+                `${name}-${env}-password`,
+                {
+                  length: PASSWORD_LENGTH,
+                  special: false,
+                  minUpper: 1,
+                  minLower: 1,
+                  minNumeric: 1,
+                  keepers: { version: String(args.passwordVersions[env] ?? DEFAULT_PASSWORD_VERSION) },
+                },
+                protectedChild,
+              ).result,
+            },
+            protectedChild,
+          ),
+        ] as const,
+    );
     const secretArns = pulumi.all(secrets.map(([, secret]) => secret.arn));
 
     this.role = new aws.iam.Role(
@@ -319,13 +342,14 @@ export class MemoryServer extends pulumi.ComponentResource {
         parent: this,
         protect: args.protect,
         ignoreChanges: IGNORED_INSTANCE_CHANGES,
-        dependsOn: [ssmAttachment, this.policy, this.s3Endpoint, this.secretsEndpoint],
+        dependsOn: [ssmAttachment, this.policy, this.s3Endpoint, this.secretsEndpoint, ...versions.map(([, version]) => version)],
       },
     );
 
     this.securityGroupId = securityGroup.id;
     this.endpoint = this.instance.privateIp;
     this.secretArns = Object.fromEntries(secrets.map(([env, secret]) => [env, secret.arn]));
+    this.secretVersionIds = Object.fromEntries(versions.map(([env, version]) => [env, version.versionId]));
     this.registerOutputs({
       securityGroupId: this.securityGroupId,
       endpoint: this.endpoint,

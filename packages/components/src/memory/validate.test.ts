@@ -101,8 +101,35 @@ describe("메모리 저장소 설정", () => {
         ...MEMORY,
         volumeSize: 8,
         clients: [],
+        passwordVersions: { dev: 1, prod: 1 },
         protect: false,
       });
+    });
+  });
+
+  describe("비밀번호 버전을 지정하면", () => {
+    it("환경별로 읽는다.", () => {
+      const memories = parseMemoriesSpec({ main: { ...MEMORY, passwordVersions: { dev: 2 } } });
+
+      assert.deepEqual(memories.main.passwordVersions, { dev: 2, prod: 1 });
+    });
+  });
+
+  describe("비밀번호 버전에 없는 환경을 지정하면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => parseMemoriesSpec({ main: { ...MEMORY, environments: ["dev"], passwordVersions: { prod: 1 } } }),
+        /memories\.main\.passwordVersions\.prod: 허용되지 않은 설정 키입니다/,
+      );
+    });
+  });
+
+  describe("비밀번호 버전이 1보다 작으면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => parseMemoriesSpec({ main: { ...MEMORY, passwordVersions: { dev: 0 } } }),
+        /memories\.main\.passwordVersions\.dev: 1~1000000 사이의 정수/,
+      );
     });
   });
 
