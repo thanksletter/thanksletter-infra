@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { before, describe, it } from "node:test";
 import * as pulumi from "@pulumi/pulumi";
-import { mockArn, recordPulumiMocks, valueOf } from "../pulumi-mocks";
+import { type MockInputs, mockArn, type ResourceRecorder, recordPulumiMocks, valueOf } from "../pulumi-mocks";
 import {
   type InstanceRoleTrustPolicyDocument,
   type MemoryPolicyDocument,
@@ -11,14 +11,18 @@ import {
 } from "./memory-server";
 
 const VPC_ENDPOINT_TYPE = "aws:ec2/vpcEndpoint:VpcEndpoint";
+const RANDOM_PASSWORD_TYPE = "random:index/randomPassword:RandomPassword";
+const SECRET_VERSION_TYPE = "aws:secretsmanager/secretVersion:SecretVersion";
 const ARTIFACT_BUCKET_ARN = "arn:aws:s3:::thanksletter-artifacts";
 
-function useMemoryMocks(): Promise<unknown> {
+function useMemoryMocks(): Promise<ResourceRecorder> {
   return recordPulumiMocks({
-    state: (type, name) =>
-      type === VPC_ENDPOINT_TYPE
-        ? { dnsEntries: [{ dnsName: `${name}.secretsmanager.ap-northeast-2.vpce.amazonaws.com` }], prefixListId: "pl-s3" }
-        : {},
+    state: (type, name) => {
+      if (type === VPC_ENDPOINT_TYPE) {
+        return { dnsEntries: [{ dnsName: `${name}.secretsmanager.ap-northeast-2.vpce.amazonaws.com` }], prefixListId: "pl-s3" };
+      }
+      return type === SECRET_VERSION_TYPE ? { versionId: `${name}-version` } : {};
+    },
   });
 }
 
@@ -41,11 +45,22 @@ const ARGS: MemoryServerArgs = {
   instanceType: "t4g.micro",
   volumeSize: 8,
   environments: ["dev", "prod"],
+  passwordVersions: { dev: 1, prod: 2 },
   protect: false,
 };
 
+let recorder: ResourceRecorder;
+
+async function createdInputs(server: MemoryServer, type: string, prefix: string): Promise<MockInputs[]> {
+  await valueOf(server.instance.userData);
+  const names = recorder.namesOf(type);
+  return recorder.inputsOf(type).filter((_, index) => names[index].startsWith(prefix));
+}
+
 describe("메모리 저장소 서버", () => {
-  before(useMemoryMocks);
+  before(async () => {
+    recorder = await useMemoryMocks();
+  });
 
   describe("EC2 인스턴스", () => {
     it("지정한 인스턴스 유형을 사용한다.", async () => {
@@ -150,6 +165,41 @@ describe("메모리 저장소 서버", () => {
       assert.deepEqual(names, ["thanksletter-redis-main-dev-password", "thanksletter-redis-main-prod-password"]);
     });
 
+    it("비밀번호 값은 Pulumi가 환경마다 한 번 생성해 보관한다.", async () => {
+      const server = new MemoryServer("memory-secret-version", ARGS);
+
+      const passwords = await createdInputs(server, RANDOM_PASSWORD_TYPE, "memory-secret-version-");
+      const versions = recorder.namesOf(SECRET_VERSION_TYPE).filter((name) => name.startsWith("memory-secret-version-"));
+
+      assert.deepEqual(
+        passwords.map(({ length, special }) => ({ length, special })),
+        [
+          { length: 40, special: false },
+          { length: 40, special: false },
+        ],
+      );
+      assert.deepEqual(versions, ["memory-secret-version-dev-password", "memory-secret-version-prod-password"]);
+    });
+
+    it("비밀번호 버전을 올리면 해당 환경의 비밀번호만 새로 생성한다.", async () => {
+      const server = new MemoryServer("memory-secret-rotation", ARGS);
+
+      const passwords = await createdInputs(server, RANDOM_PASSWORD_TYPE, "memory-secret-rotation-");
+      const keepers = passwords.map(({ keepers }) => keepers);
+
+      assert.deepEqual(keepers, [{ version: "1" }, { version: "2" }]);
+    });
+
+    it("환경별 비밀번호 버전 ID를 반환한다.", async () => {
+      const server = new MemoryServer("memory-secret-version-id", ARGS);
+      const dev = server.secretVersionIds.dev;
+      assert.ok(dev);
+
+      const versionId = await valueOf(dev);
+
+      assert.equal(versionId, "memory-secret-version-id-dev-password-version");
+    });
+
     it("환경별 비밀번호 ARN을 반환한다.", async () => {
       const server = new MemoryServer("memory-secret-arn", ARGS);
       const prod = server.secretArns.prod;
@@ -179,6 +229,18 @@ describe("메모리 저장소 서버", () => {
         mockArn("memory-policy-secret-dev-password"),
         mockArn("memory-policy-secret-prod-password"),
       ]);
+    });
+
+    it("비밀번호는 조회만 허용한다.", async () => {
+      const server = new MemoryServer("memory-policy-read", ARGS);
+
+      const policy: MemoryPolicyDocument = JSON.parse(await valueOf(server.policy.policy));
+      const actions = policy.Statement.flatMap((statement) => statement.Action);
+
+      assert.deepEqual(
+        actions.filter((action) => action.startsWith("secretsmanager:")),
+        ["secretsmanager:GetSecretValue"],
+      );
     });
 
     it("비밀번호 삭제 권한은 부여하지 않는다.", async () => {

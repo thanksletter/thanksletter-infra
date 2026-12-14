@@ -19,6 +19,7 @@ export interface MemorySpec {
   artifactBucket: string;
   clients: string[];
   environments: Env[];
+  passwordVersions: Partial<Record<Env, number>>;
   protect: boolean;
 }
 

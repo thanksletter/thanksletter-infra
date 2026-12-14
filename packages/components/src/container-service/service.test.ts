@@ -40,6 +40,7 @@ const ARGS: FargateServiceArgs = {
   secretVariables: [],
   environmentVariables: {},
   secretArnVariables: {},
+  redeployTriggers: {},
 };
 
 const BLUE_GREEN_ARGS: FargateServiceArgs = { ...ARGS, deploymentStrategy: "blueGreen" };
@@ -573,6 +574,24 @@ describe("Fargate 서비스", () => {
       const [container]: ContainerDefinition[] = JSON.parse(String(created.taskDefinition.containerDefinitions));
 
       assert.deepEqual(container.secrets, [{ name: "REDIS_PASSWORD", valueFrom: REDIS_SECRET_ARN }]);
+    });
+  });
+
+  describe("재배포 기준 값", () => {
+    it("지정하면 값이 바뀔 때 서비스를 다시 배포한다.", async () => {
+      const created = await createService("redeploy-triggers", {
+        ...ARGS,
+        redeployTriggers: { REDIS_PASSWORD: "version-1" },
+      });
+
+      assert.equal(created.service.forceNewDeployment, true);
+      assert.deepEqual(created.service.triggers, { REDIS_PASSWORD: "version-1" });
+    });
+
+    it("지정하지 않으면 다시 배포하지 않는다.", async () => {
+      const created = await createService("redeploy-none", ARGS);
+
+      assert.equal(created.service.forceNewDeployment, false);
     });
   });
 

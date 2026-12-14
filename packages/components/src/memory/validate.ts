@@ -23,6 +23,7 @@ const VOLUME_SIZE = { min: 8, max: 64, fallback: 8 };
 const CONTAINER_MEMORY_MB = { min: 64, max: 131072, fallback: 64 };
 const SWAP_MB = { min: 0, max: 8192, fallback: 0 };
 const MEMORY_PORT = { min: 1024, max: 65535, fallback: 1024 };
+const PASSWORD_VERSION = { min: 1, max: 1000000, fallback: 1 };
 const OPTIONAL_LIST = 0;
 const MIN_ENVIRONMENTS = 1;
 const ISOLATED_EGRESS = "none";
@@ -40,6 +41,7 @@ const MEMORY_KEY = {
   artifactBucket: "artifactBucket",
   clients: "clients",
   environments: "environments",
+  passwordVersions: "passwordVersions",
   protect: "protect",
 } as const satisfies { [K in keyof MemorySpec]-?: K };
 const MEMORY_KEYS: readonly string[] = Object.values(MEMORY_KEY);
@@ -79,17 +81,32 @@ function parseEnvironments(reader: FieldReader): Env[] {
   return environments;
 }
 
+function parsePasswordVersions(reader: FieldReader, value: unknown, environments: Env[]): Partial<Record<Env, number>> {
+  const at = reader.at(MEMORY_KEY.passwordVersions);
+  const versionReader = FieldReader.of(value ?? {}, at, environments, reader.errors);
+  if (versionReader === null) {
+    return {};
+  }
+  return Object.fromEntries(
+    environments.map((env) => [env, versionReader.integer(env, PASSWORD_VERSION)]),
+  );
+}
+
 export function parseMemoriesSpec(value: unknown, path = "memories"): MemoriesSpec {
-  return parseNamedSpecs(value, path, MEMORY_KEYS, ERROR_TITLE, (reader) => ({
-    instanceType: parseInstanceType(reader),
-    subnetGroup: reader.string(MEMORY_KEY.subnetGroup),
-    az: reader.string(MEMORY_KEY.az),
-    volumeSize: reader.integer(MEMORY_KEY.volumeSize, VOLUME_SIZE),
-    artifactBucket: reader.string(MEMORY_KEY.artifactBucket),
-    clients: reader.stringList(MEMORY_KEY.clients, OPTIONAL_LIST),
-    environments: parseEnvironments(reader),
-    protect: reader.boolean(MEMORY_KEY.protect, DEFAULT_PROTECT),
-  }));
+  return parseNamedSpecs(value, path, MEMORY_KEYS, ERROR_TITLE, (reader, entry) => {
+    const environments = parseEnvironments(reader);
+    return {
+      instanceType: parseInstanceType(reader),
+      subnetGroup: reader.string(MEMORY_KEY.subnetGroup),
+      az: reader.string(MEMORY_KEY.az),
+      volumeSize: reader.integer(MEMORY_KEY.volumeSize, VOLUME_SIZE),
+      artifactBucket: reader.string(MEMORY_KEY.artifactBucket),
+      clients: reader.stringList(MEMORY_KEY.clients, OPTIONAL_LIST),
+      environments,
+      passwordVersions: parsePasswordVersions(reader, entry[MEMORY_KEY.passwordVersions], environments),
+      protect: reader.boolean(MEMORY_KEY.protect, DEFAULT_PROTECT),
+    };
+  });
 }
 
 export interface MemoryReferences {
