@@ -25,7 +25,7 @@ export interface AssumeRolePolicyStatement {
   Effect: "Allow";
   Principal: { Federated: string };
   Action: "sts:AssumeRoleWithWebIdentity";
-  Condition: { StringEquals: { [AUDIENCE_KEY]: string; [SUBJECT_KEY]: string[] } };
+  Condition: { StringEquals: { [AUDIENCE_KEY]: string }; StringLike: { [SUBJECT_KEY]: string[] } };
 }
 
 export interface AssumeRolePolicyDocument {
@@ -59,8 +59,8 @@ export function assumeRolePolicyDocument(
         Principal: { Federated: providerArn },
         Action: "sts:AssumeRoleWithWebIdentity",
         Condition: {
-          StringEquals: {
-            [AUDIENCE_KEY]: GITHUB_OIDC_AUDIENCE,
+          StringEquals: { [AUDIENCE_KEY]: GITHUB_OIDC_AUDIENCE },
+          StringLike: {
             [SUBJECT_KEY]: [
               ...branches.map((branch) => branchSubject(repository, branch)),
               ...environments.map((environment) => environmentSubject(repository, environment)),

@@ -94,7 +94,7 @@ describe("GitHub Actions 역할", () => {
 
         const policy: AssumeRolePolicyDocument = JSON.parse(await valueOf(deploy.role.assumeRolePolicy));
 
-        assert.deepEqual(policy.Statement[0].Condition.StringEquals[SUBJECT_KEY], [
+        assert.deepEqual(policy.Statement[0].Condition.StringLike[SUBJECT_KEY], [
           "repo:thanksletter@100/thanksletter-infra@200:ref:refs/heads/main",
         ]);
       });
@@ -106,7 +106,7 @@ describe("GitHub Actions 역할", () => {
 
         const policy: AssumeRolePolicyDocument = JSON.parse(await valueOf(deploy.role.assumeRolePolicy));
 
-        assert.deepEqual(policy.Statement[0].Condition.StringEquals[SUBJECT_KEY], [
+        assert.deepEqual(policy.Statement[0].Condition.StringLike[SUBJECT_KEY], [
           "repo:thanksletter@100/thanksletter-infra@200:environment:prod",
         ]);
       });
@@ -118,9 +118,21 @@ describe("GitHub Actions 역할", () => {
 
         const policy: AssumeRolePolicyDocument = JSON.parse(await valueOf(deploy.role.assumeRolePolicy));
 
-        assert.deepEqual(policy.Statement[0].Condition.StringEquals[SUBJECT_KEY], [
+        assert.deepEqual(policy.Statement[0].Condition.StringLike[SUBJECT_KEY], [
           "repo:thanksletter@100/thanksletter-infra@200:ref:refs/heads/main",
           "repo:thanksletter@100/thanksletter-infra@200:environment:prod",
+        ]);
+      });
+    });
+
+    describe("브랜치 접두사 패턴을 지정하면", () => {
+      it("접두사로 시작하는 브랜치에서 실행된 작업을 허용한다.", async () => {
+        const deploy = new GithubActionsRole("trust-prefix", { ...ARGS, branches: ["thsltr-*"] });
+
+        const policy: AssumeRolePolicyDocument = JSON.parse(await valueOf(deploy.role.assumeRolePolicy));
+
+        assert.deepEqual(policy.Statement[0].Condition.StringLike[SUBJECT_KEY], [
+          "repo:thanksletter@100/thanksletter-infra@200:ref:refs/heads/thsltr-*",
         ]);
       });
     });
@@ -131,7 +143,7 @@ describe("GitHub Actions 역할", () => {
 
         const policy: AssumeRolePolicyDocument = JSON.parse(await valueOf(deploy.role.assumeRolePolicy));
 
-        assert.deepEqual(policy.Statement[0].Condition.StringEquals[SUBJECT_KEY], [
+        assert.deepEqual(policy.Statement[0].Condition.StringLike[SUBJECT_KEY], [
           "repo:thanksletter@100/thanksletter-infra@200:ref:refs/heads/main",
           "repo:thanksletter@100/thanksletter-infra@200:ref:refs/heads/release/v1",
         ]);
