@@ -1,6 +1,7 @@
 import * as aws from "@pulumi/aws";
 import * as pulumi from "@pulumi/pulumi";
-import type { MemorySecretSpec, MemorySpec } from "./spec";
+import type { Env } from "../env";
+import type { MemoryInstanceSpec, MemorySecretSpec, MemorySpec } from "./spec";
 import { memoryUserData } from "./user-data";
 
 const TCP_PROTOCOL = "tcp";
@@ -47,7 +48,7 @@ export function instanceRoleTrustPolicyDocument(): InstanceRoleTrustPolicyDocume
   };
 }
 
-export function memoryPolicyDocument(secretArn: string, logGroupArn: string): MemoryPolicyDocument {
+export function memoryPolicyDocument(secretArns: string[], logGroupArn: string): MemoryPolicyDocument {
   return {
     Version: "2012-10-17",
     Statement: [
@@ -58,7 +59,7 @@ export function memoryPolicyDocument(secretArn: string, logGroupArn: string): Me
           "secretsmanager:ListSecretVersionIds",
           "secretsmanager:PutSecretValue",
         ],
-        Resource: secretArn,
+        Resource: secretArns,
       },
       { Effect: "Allow", Action: ["secretsmanager:GetRandomPassword"], Resource: ANY_RESOURCE },
       {
@@ -74,13 +75,21 @@ export function memoryLogGroupName(name: string): string {
   return `${LOG_GROUP_PREFIX}${name}`;
 }
 
+export function requireMemoryInstance(settings: MemorySecretSpec, env: Env): MemoryInstanceSpec {
+  const instance = settings.environments[env];
+  if (instance === undefined) {
+    throw new Error(`${env} 환경의 Redis 설정이 없습니다.`);
+  }
+  return instance;
+}
+
 export interface MemoryServerArgs extends Omit<MemorySpec, "subnetGroup" | "az" | "clients"> {
   name: string;
   region: string;
   amiId: pulumi.Input<string>;
   vpcId: pulumi.Input<string>;
   subnetId: pulumi.Input<string>;
-  clientSecurityGroupIds: pulumi.Input<string>[];
+  clientSecurityGroupIds: Partial<Record<Env, pulumi.Input<string>[]>>;
   settings: pulumi.Input<MemorySecretSpec>;
 }
 
@@ -90,16 +99,15 @@ export class MemoryServer extends pulumi.ComponentResource {
   readonly instance: aws.ec2.Instance;
   readonly role: aws.iam.Role;
   readonly policy: aws.iam.RolePolicy;
-  readonly secret: aws.secretsmanager.Secret;
+  readonly secrets: Partial<Record<Env, aws.secretsmanager.Secret>>;
   readonly securityGroupId: pulumi.Output<string>;
   readonly endpoint: pulumi.Output<string>;
-  readonly secretArn: pulumi.Output<string>;
+  readonly secretArns: Partial<Record<Env, pulumi.Output<string>>>;
 
   constructor(name: string, args: MemoryServerArgs, opts?: pulumi.ComponentResourceOptions) {
     super(MemoryServer.TYPE, name, {}, opts);
     const child = { parent: this };
     const settings = pulumi.secret(pulumi.output(args.settings));
-    const port = settings.apply((value) => value.port);
     const protectedChild = { parent: this, protect: args.protect };
 
     const logGroup = new aws.cloudwatch.LogGroup(
@@ -112,16 +120,24 @@ export class MemoryServer extends pulumi.ComponentResource {
       protectedChild,
     );
 
-    this.secret = new aws.secretsmanager.Secret(
-      `${name}-password`,
-      {
-        name: `${args.name}-password`,
-        description: `${args.name} 접속 비밀번호`,
-        recoveryWindowInDays: SECRET_RECOVERY_DAYS,
-        tags: { Name: `${args.name}-password` },
-      },
-      protectedChild,
+    const secrets = args.environments.map(
+      (env) =>
+        [
+          env,
+          new aws.secretsmanager.Secret(
+            `${name}-${env}-password`,
+            {
+              name: `${args.name}-${env}-password`,
+              description: `${args.name} ${env} 접속 비밀번호`,
+              recoveryWindowInDays: SECRET_RECOVERY_DAYS,
+              tags: { Name: `${args.name}-${env}-password` },
+            },
+            protectedChild,
+          ),
+        ] as const,
     );
+    this.secrets = Object.fromEntries(secrets);
+    const secretArns = pulumi.all(secrets.map(([, secret]) => secret.arn));
 
     this.role = new aws.iam.Role(
       `${name}-role`,
@@ -141,8 +157,8 @@ export class MemoryServer extends pulumi.ComponentResource {
       {
         role: this.role.name,
         policy: pulumi
-          .all([this.secret.arn, logGroup.arn])
-          .apply(([secretArn, logGroupArn]) => JSON.stringify(memoryPolicyDocument(secretArn, logGroupArn))),
+          .all([secretArns, logGroup.arn])
+          .apply(([arns, logGroupArn]) => JSON.stringify(memoryPolicyDocument(arns, logGroupArn))),
       },
       child,
     );
@@ -172,40 +188,44 @@ export class MemoryServer extends pulumi.ComponentResource {
       },
       child,
     );
-    args.clientSecurityGroupIds.forEach((clientSecurityGroupId, index) => {
-      new aws.vpc.SecurityGroupIngressRule(
-        `${name}-sg-in-${index}`,
-        {
-          securityGroupId: securityGroup.id,
-          referencedSecurityGroupId: clientSecurityGroupId,
-          ipProtocol: TCP_PROTOCOL,
-          fromPort: port,
-          toPort: port,
-        },
-        child,
-      );
-      new aws.vpc.SecurityGroupEgressRule(
-        `${name}-client-out-${index}`,
-        {
-          securityGroupId: clientSecurityGroupId,
-          referencedSecurityGroupId: securityGroup.id,
-          ipProtocol: TCP_PROTOCOL,
-          fromPort: port,
-          toPort: port,
-        },
-        child,
-      );
-    });
+    for (const env of args.environments) {
+      const port = settings.apply((value) => requireMemoryInstance(value, env).port);
+      (args.clientSecurityGroupIds[env] ?? []).forEach((clientSecurityGroupId, index) => {
+        new aws.vpc.SecurityGroupIngressRule(
+          `${name}-${env}-sg-in-${index}`,
+          {
+            securityGroupId: securityGroup.id,
+            referencedSecurityGroupId: clientSecurityGroupId,
+            ipProtocol: TCP_PROTOCOL,
+            fromPort: port,
+            toPort: port,
+          },
+          child,
+        );
+        new aws.vpc.SecurityGroupEgressRule(
+          `${name}-${env}-client-out-${index}`,
+          {
+            securityGroupId: clientSecurityGroupId,
+            referencedSecurityGroupId: securityGroup.id,
+            ipProtocol: TCP_PROTOCOL,
+            fromPort: port,
+            toPort: port,
+          },
+          child,
+        );
+      });
+    }
 
-    const userData = pulumi.all([this.secret.arn, settings]).apply(([secretArn, value]) =>
+    const userData = pulumi.all([secretArns, settings]).apply(([arns, value]) =>
       memoryUserData({
         region: args.region,
-        secretArn,
         logGroupName: memoryLogGroupName(args.name),
-        port: value.port,
-        containerMemoryMb: value.containerMemoryMb,
         swapMb: value.swapMb,
-        redisConfig: value.redisConfig,
+        instances: args.environments.map((env, index) => ({
+          ...requireMemoryInstance(value, env),
+          env,
+          secretArn: arns[index],
+        })),
       }),
     );
 
@@ -249,11 +269,11 @@ export class MemoryServer extends pulumi.ComponentResource {
 
     this.securityGroupId = securityGroup.id;
     this.endpoint = this.instance.privateIp;
-    this.secretArn = this.secret.arn;
+    this.secretArns = Object.fromEntries(secrets.map(([env, secret]) => [env, secret.arn]));
     this.registerOutputs({
       securityGroupId: this.securityGroupId,
       endpoint: this.endpoint,
-      secretArn: this.secretArn,
+      secretArns: this.secretArns,
     });
   }
 }

@@ -1,9 +1,12 @@
 import type { ServicesSpec } from "../container-service";
+import { ENVS, type Env, isEnv } from "../env";
 import type { NetworkSpec } from "../network";
-import { ConfigErrors, type FieldReader, isFields, parseNamedSpecs, readLogRetentionDays } from "../validation";
+import { ConfigErrors, FieldReader, isFields, parseNamedSpecs, readLogRetentionDays } from "../validation";
 import {
   MAX_MEMORY_POLICIES,
   type MemoriesSpec,
+  type MemoryInstanceSpec,
+  type MemoryInstancesSpec,
   type MemorySecretSpec,
   type MemorySecretsSpec,
   type MemorySpec,
@@ -20,6 +23,7 @@ const CONTAINER_MEMORY_MB = { min: 64, max: 131072, fallback: 64 };
 const SWAP_MB = { min: 0, max: 8192, fallback: 0 };
 const MEMORY_PORT = { min: 1024, max: 65535, fallback: 1024 };
 const OPTIONAL_LIST = 0;
+const MIN_ENVIRONMENTS = 1;
 const OUTBOUND_EGRESS = "nat";
 const FORK_MEMORY_RATIO = 2;
 const DEFAULT_PROTECT = false;
@@ -34,17 +38,23 @@ const MEMORY_KEY = {
   volumeSize: "volumeSize",
   logRetentionDays: "logRetentionDays",
   clients: "clients",
+  environments: "environments",
   protect: "protect",
 } as const satisfies { [K in keyof MemorySpec]-?: K };
 const MEMORY_KEYS: readonly string[] = Object.values(MEMORY_KEY);
 
 const SECRET_KEY = {
-  port: "port",
-  containerMemoryMb: "containerMemoryMb",
   swapMb: "swapMb",
-  redisConfig: "redisConfig",
+  environments: "environments",
 } as const satisfies { [K in keyof MemorySecretSpec]-?: K };
 const SECRET_KEYS: readonly string[] = Object.values(SECRET_KEY);
+
+const INSTANCE_KEY = {
+  port: "port",
+  containerMemoryMb: "containerMemoryMb",
+  redisConfig: "redisConfig",
+} as const satisfies { [K in keyof MemoryInstanceSpec]-?: K };
+const INSTANCE_KEYS: readonly string[] = Object.values(INSTANCE_KEY);
 
 function parseInstanceType(reader: FieldReader): string {
   const value = reader.string(MEMORY_KEY.instanceType);
@@ -52,6 +62,20 @@ function parseInstanceType(reader: FieldReader): string {
     reader.errors.add(`${reader.at(MEMORY_KEY.instanceType)}: ${value} 는 ARM(Graviton) 인스턴스 유형이 아닙니다.`);
   }
   return value;
+}
+
+function parseEnvironments(reader: FieldReader): Env[] {
+  const environments: Env[] = [];
+  reader.stringList(MEMORY_KEY.environments, MIN_ENVIRONMENTS).forEach((env, index) => {
+    if (!isEnv(env)) {
+      reader.errors.add(`${reader.at(MEMORY_KEY.environments)}[${index}]: 환경 이름은 ${ENVS.join(", ")} 중 하나여야 합니다.`);
+    } else if (environments.includes(env)) {
+      reader.errors.add(`${reader.at(MEMORY_KEY.environments)}[${index}]: ${env} 환경이 중복되었습니다.`);
+    } else {
+      environments.push(env);
+    }
+  });
+  return environments;
 }
 
 export function parseMemoriesSpec(value: unknown, path = "memories"): MemoriesSpec {
@@ -62,6 +86,7 @@ export function parseMemoriesSpec(value: unknown, path = "memories"): MemoriesSp
     volumeSize: reader.integer(MEMORY_KEY.volumeSize, VOLUME_SIZE),
     logRetentionDays: readLogRetentionDays(reader, MEMORY_KEY.logRetentionDays),
     clients: reader.stringList(MEMORY_KEY.clients, OPTIONAL_LIST),
+    environments: parseEnvironments(reader),
     protect: reader.boolean(MEMORY_KEY.protect, DEFAULT_PROTECT),
   }));
 }
@@ -103,7 +128,7 @@ function requireInteger(reader: FieldReader, key: string, rule: { min: number; m
 }
 
 function parseRedisConfig(reader: FieldReader, value: unknown): Record<string, string> {
-  const at = reader.at(SECRET_KEY.redisConfig);
+  const at = reader.at(INSTANCE_KEY.redisConfig);
   if (!isFields(value)) {
     reader.errors.add(`${at}: 이름: 값 형태로 지정해야 합니다.`);
     return {};
@@ -139,22 +164,50 @@ export function redisMaxMemoryMb(redisConfig: Record<string, string>): number {
   return match === null ? 0 : Number(match[1]);
 }
 
-export function parseMemorySecretsSpec(value: unknown, path = "memorySecrets"): MemorySecretsSpec {
-  return parseNamedSpecs(value, path, SECRET_KEYS, SECRET_ERROR_TITLE, (reader, entry) => {
-    const containerMemoryMb = requireInteger(reader, SECRET_KEY.containerMemoryMb, CONTAINER_MEMORY_MB);
-    const redisConfig = parseRedisConfig(reader, entry[SECRET_KEY.redisConfig]);
-    if (containerMemoryMb < redisMaxMemoryMb(redisConfig) * FORK_MEMORY_RATIO) {
-      reader.errors.add(
-        `${reader.at(SECRET_KEY.containerMemoryMb)}: Redis 최대 메모리의 ${FORK_MEMORY_RATIO}배 이상이어야 합니다.`,
-      );
+function parseInstance(reader: FieldReader, entry: Record<string, unknown>): MemoryInstanceSpec {
+  const containerMemoryMb = requireInteger(reader, INSTANCE_KEY.containerMemoryMb, CONTAINER_MEMORY_MB);
+  const redisConfig = parseRedisConfig(reader, entry[INSTANCE_KEY.redisConfig]);
+  if (containerMemoryMb < redisMaxMemoryMb(redisConfig) * FORK_MEMORY_RATIO) {
+    reader.errors.add(
+      `${reader.at(INSTANCE_KEY.containerMemoryMb)}: Redis 최대 메모리의 ${FORK_MEMORY_RATIO}배 이상이어야 합니다.`,
+    );
+  }
+  return {
+    port: requireInteger(reader, INSTANCE_KEY.port, MEMORY_PORT),
+    containerMemoryMb,
+    redisConfig,
+  };
+}
+
+function parseInstances(reader: FieldReader, value: unknown): MemoryInstancesSpec {
+  const at = reader.at(SECRET_KEY.environments);
+  if (!isFields(value) || Object.keys(value).length < MIN_ENVIRONMENTS) {
+    reader.errors.add(`${at}: 환경 이름: 설정 형태로 ${MIN_ENVIRONMENTS}개 이상 지정해야 합니다.`);
+    return {};
+  }
+  const instances: MemoryInstancesSpec = {};
+  for (const [env, entry] of Object.entries(value)) {
+    if (!isEnv(env)) {
+      reader.errors.add(`${at}.${env}: 환경 이름은 ${ENVS.join(", ")} 중 하나여야 합니다.`);
+      continue;
     }
-    return {
-      port: requireInteger(reader, SECRET_KEY.port, MEMORY_PORT),
-      containerMemoryMb,
-      swapMb: requireInteger(reader, SECRET_KEY.swapMb, SWAP_MB),
-      redisConfig,
-    };
-  });
+    const instanceReader = FieldReader.of(entry, `${at}.${env}`, INSTANCE_KEYS, reader.errors);
+    if (instanceReader !== null && isFields(entry)) {
+      instances[env] = parseInstance(instanceReader, entry);
+    }
+  }
+  const ports = Object.values(instances).map((instance) => instance.port);
+  if (new Set(ports).size !== ports.length) {
+    reader.errors.add(`${at}: 환경마다 다른 포트를 지정해야 합니다.`);
+  }
+  return instances;
+}
+
+export function parseMemorySecretsSpec(value: unknown, path = "memorySecrets"): MemorySecretsSpec {
+  return parseNamedSpecs(value, path, SECRET_KEYS, SECRET_ERROR_TITLE, (reader, entry) => ({
+    swapMb: requireInteger(reader, SECRET_KEY.swapMb, SWAP_MB),
+    environments: parseInstances(reader, entry[SECRET_KEY.environments]),
+  }));
 }
 
 export function validateMemorySecretsSpec(
@@ -168,9 +221,22 @@ export function validateMemorySecretsSpec(
       errors.add(`${path}.${name}: ${name} 메모리 저장소의 비밀 설정을 지정해야 합니다.`);
     }
   }
-  for (const name of Object.keys(secrets)) {
-    if (!(name in memories)) {
+  for (const [name, secret] of Object.entries(secrets)) {
+    const memory = memories[name];
+    if (memory === undefined) {
       errors.add(`${path}.${name}: ${name} 메모리 저장소가 없습니다.`);
+      continue;
+    }
+    const at = `${path}.${name}.${SECRET_KEY.environments}`;
+    for (const env of memory.environments) {
+      if (secret.environments[env] === undefined) {
+        errors.add(`${at}.${env}: ${env} 환경의 Redis 설정을 지정해야 합니다.`);
+      }
+    }
+    for (const env of Object.keys(secret.environments)) {
+      if (!memory.environments.some((candidate) => candidate === env)) {
+        errors.add(`${at}.${env}: ${name} 메모리 저장소에 ${env} 환경이 없습니다.`);
+      }
     }
   }
   errors.throwIfAny(SECRET_ERROR_TITLE);

@@ -8,21 +8,30 @@ import {
   memoryUserData,
   type MemoryUserDataArgs,
   redisConfig,
+  redisEnv,
+  type RedisInstanceArgs,
   SETUP_SCRIPT_PATH,
   settingsEnv,
 } from "./user-data";
 
-const SECRET_ARN = "arn:aws:secretsmanager:ap-northeast-2:000000000000:secret:thanksletter-redis-main-password";
+const SECRET_ARN = "arn:aws:secretsmanager:ap-northeast-2:000000000000:secret:thanksletter-redis-main-dev-password";
 const USER_DATA_LIMIT_BYTES = 16384;
+
+const DEV: RedisInstanceArgs = {
+  env: "dev",
+  secretArn: SECRET_ARN,
+  port: 16379,
+  containerMemoryMb: 288,
+  redisConfig: { maxmemory: "128mb", "maxmemory-policy": "noeviction", save: '""' },
+};
+
+const PROD: RedisInstanceArgs = { ...DEV, env: "prod", port: 16380 };
 
 const ARGS: MemoryUserDataArgs = {
   region: "ap-northeast-2",
-  secretArn: SECRET_ARN,
   logGroupName: "/ec2/thanksletter-redis-main",
-  port: 16379,
-  containerMemoryMb: 288,
   swapMb: 1024,
-  redisConfig: { maxmemory: "128mb", "maxmemory-policy": "noeviction", save: '""' },
+  instances: [DEV, PROD],
 };
 
 function decodedFiles(script: string): string[] {
@@ -33,45 +42,65 @@ function decodedFiles(script: string): string[] {
 
 describe("Redis 설정 파일", () => {
   it("지정한 포트로 실행한다.", () => {
-    const config = redisConfig(ARGS);
+    const config = redisConfig(DEV);
 
     assert.match(config, /^port 16379$/m);
   });
 
   it("ACL 파일로 비밀번호를 확인한다.", () => {
-    const config = redisConfig(ARGS);
+    const config = redisConfig(DEV);
 
     assert.match(config, /^aclfile \/usr\/local\/etc\/redis\/users\.acl$/m);
   });
 
   it("암호화 설정의 항목을 이름 값 형태로 한 줄씩 기록한다.", () => {
-    const config = redisConfig(ARGS);
+    const config = redisConfig(DEV);
 
     assert.match(config, /^maxmemory 128mb\nmaxmemory-policy noeviction\nsave ""$/m);
   });
 });
 
-describe("설정 값 파일", () => {
-  it("Redis 포트를 전달한다.", () => {
+describe("공통 설정 값 파일", () => {
+  it("스왑 크기를 전달한다.", () => {
     const env = settingsEnv(ARGS);
+
+    assert.match(env, /^SWAP_MB=1024$/m);
+  });
+
+  it("로그 그룹을 전달한다.", () => {
+    const env = settingsEnv(ARGS);
+
+    assert.match(env, /^LOG_GROUP_NAME=\/ec2\/thanksletter-redis-main$/m);
+  });
+});
+
+describe("환경별 설정 값 파일", () => {
+  it("환경 이름을 전달한다.", () => {
+    const env = redisEnv(PROD);
+
+    assert.match(env, /^REDIS_ENV=prod$/m);
+  });
+
+  it("Redis 포트를 전달한다.", () => {
+    const env = redisEnv(DEV);
 
     assert.match(env, /^REDIS_PORT=16379$/m);
   });
 
   it("컨테이너 메모리 제한을 전달한다.", () => {
-    const env = settingsEnv(ARGS);
+    const env = redisEnv(DEV);
 
     assert.match(env, /^CONTAINER_MEMORY_MB=288$/m);
   });
 
   it("컨테이너 스왑 포함 한도는 메모리 제한의 2배로 전달한다.", () => {
-    const env = settingsEnv(ARGS);
+    const env = redisEnv(DEV);
 
     assert.match(env, /^CONTAINER_MEMSWAP_MB=576$/m);
   });
 
   it("비밀번호 대신 비밀번호를 보관한 위치만 전달한다.", () => {
-    const env = settingsEnv(ARGS);
+    const env = redisEnv(DEV);
 
     assert.match(env, /^SECRET_ARN=arn:aws:secretsmanager:/m);
   });
@@ -83,6 +112,16 @@ describe("Docker Compose 파일", () => {
 
     assert.ok(
       ["${REDIS_PORT}", "${CONTAINER_MEMORY_MB}", "${CONTAINER_MEMSWAP_MB}"].every((name) => compose.includes(name)),
+    );
+  });
+
+  it("환경마다 프로젝트 이름과 데이터 폴더를 나눈다.", () => {
+    const compose = readFileSync(COMPOSE_FILE_PATH, "utf8");
+
+    assert.ok(
+      ["name: thanksletter-redis-${REDIS_ENV}", "/var/lib/thanksletter-redis/${REDIS_ENV}:/data"].every((text) =>
+        compose.includes(text),
+      ),
     );
   });
 
@@ -116,6 +155,18 @@ describe("설정 스크립트", () => {
     const script = readFileSync(SETUP_SCRIPT_PATH, "utf8");
 
     assert.match(script, /echo "\$COMPOSE_SHA256 {2}\$download" \| sha256sum -c --status\n {2}install /);
+  });
+
+  it("환경마다 설정 값을 따로 읽어 실행한다.", () => {
+    const script = readFileSync(SETUP_SCRIPT_PATH, "utf8");
+
+    assert.match(script, /for env_dir in "\$ENVS_DIR"\/\*\/; do\n {2}start_environment/);
+  });
+
+  it("설정에서 빠진 환경의 Redis는 중지한다.", () => {
+    const script = readFileSync(SETUP_SCRIPT_PATH, "utf8");
+
+    assert.match(script, /docker compose -p "\$project" down/);
   });
 
   it("비밀번호가 없을 때만 새로 생성한다.", () => {
@@ -156,15 +207,24 @@ describe("부팅 스크립트", () => {
     assert.equal(result.status, 0, result.stderr.toString());
   });
 
-  it("설정 값, Redis 설정, Compose 파일, 설정 스크립트를 순서대로 기록한다.", () => {
+  it("공통 파일과 환경별 설정 값, Redis 설정을 순서대로 기록한다.", () => {
     const files = decodedFiles(bootScript(ARGS));
 
     assert.deepEqual(files, [
       settingsEnv(ARGS),
-      redisConfig(ARGS),
       readFileSync(COMPOSE_FILE_PATH, "utf8"),
       readFileSync(SETUP_SCRIPT_PATH, "utf8"),
+      redisEnv(DEV),
+      redisConfig(DEV),
+      redisEnv(PROD),
+      redisConfig(PROD),
     ]);
+  });
+
+  it("이전 환경 설정을 지우고 새로 기록한다.", () => {
+    const script = bootScript(ARGS);
+
+    assert.match(script, /^rm -rf "\/opt\/thanksletter-redis\/envs"$/m);
   });
 
   it("마지막에 설정 스크립트를 실행한다.", () => {

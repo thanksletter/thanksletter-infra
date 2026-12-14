@@ -1,3 +1,5 @@
+import type { Env } from "../env";
+
 export const MAX_MEMORY_POLICIES = [
   "noeviction",
   "volatile-lru",
@@ -16,16 +18,23 @@ export interface MemorySpec {
   volumeSize: number;
   logRetentionDays: number;
   clients: string[];
+  environments: Env[];
   protect: boolean;
 }
 
 export type MemoriesSpec = Record<string, MemorySpec>;
 
-export interface MemorySecretSpec {
+export interface MemoryInstanceSpec {
   port: number;
   containerMemoryMb: number;
-  swapMb: number;
   redisConfig: Record<string, string>;
+}
+
+export type MemoryInstancesSpec = Partial<Record<Env, MemoryInstanceSpec>>;
+
+export interface MemorySecretSpec {
+  swapMb: number;
+  environments: MemoryInstancesSpec;
 }
 
 export type MemorySecretsSpec = Record<string, MemorySecretSpec>;

@@ -15,16 +15,18 @@ const ARGS: MemoryServerArgs = {
   amiId: "ami-123",
   vpcId: "vpc-123",
   subnetId: "subnet-api-a",
-  clientSecurityGroupIds: ["sg-api-dev"],
+  clientSecurityGroupIds: { dev: ["sg-api-dev"], prod: ["sg-api-prod"] },
   settings: {
-    port: 16379,
-    containerMemoryMb: 288,
     swapMb: 1024,
-    redisConfig: { maxmemory: "128mb", "maxmemory-policy": "noeviction" },
+    environments: {
+      dev: { port: 16379, containerMemoryMb: 288, redisConfig: { maxmemory: "128mb" } },
+      prod: { port: 16380, containerMemoryMb: 288, redisConfig: { maxmemory: "128mb" } },
+    },
   },
-  instanceType: "t4g.nano",
+  instanceType: "t4g.micro",
   volumeSize: 8,
   logRetentionDays: 7,
+  environments: ["dev", "prod"],
   protect: false,
 };
 
@@ -37,7 +39,7 @@ describe("메모리 저장소 서버", () => {
 
       const instanceType = await valueOf(server.instance.instanceType);
 
-      assert.equal(instanceType, "t4g.nano");
+      assert.equal(instanceType, "t4g.micro");
     });
 
     it("지정한 서브넷에 배치한다.", async () => {
@@ -124,20 +126,24 @@ describe("메모리 저장소 서버", () => {
   });
 
   describe("비밀번호", () => {
-    it("Secrets Manager에 지정한 이름으로 보관한다.", async () => {
+    it("환경마다 따로 보관한다.", async () => {
       const server = new MemoryServer("memory-secret", ARGS);
+      const { dev, prod } = server.secrets;
+      assert.ok(dev && prod);
 
-      const secretName = await valueOf(server.secret.name);
+      const names = await Promise.all([valueOf(dev.name), valueOf(prod.name)]);
 
-      assert.equal(secretName, "thanksletter-redis-main-password");
+      assert.deepEqual(names, ["thanksletter-redis-main-dev-password", "thanksletter-redis-main-prod-password"]);
     });
 
-    it("비밀번호 ARN을 반환한다.", async () => {
+    it("환경별 비밀번호 ARN을 반환한다.", async () => {
       const server = new MemoryServer("memory-secret-arn", ARGS);
+      const prod = server.secretArns.prod;
+      assert.ok(prod);
 
-      const secretArn = await valueOf(server.secretArn);
+      const secretArn = await valueOf(prod);
 
-      assert.equal(secretArn, mockArn("memory-secret-arn-password"));
+      assert.equal(secretArn, mockArn("memory-secret-arn-prod-password"));
     });
   });
 
@@ -155,7 +161,10 @@ describe("메모리 저장소 서버", () => {
 
       const policy: MemoryPolicyDocument = JSON.parse(await valueOf(server.policy.policy));
 
-      assert.equal(policy.Statement[0].Resource, mockArn("memory-policy-secret-password"));
+      assert.deepEqual(policy.Statement[0].Resource, [
+        mockArn("memory-policy-secret-dev-password"),
+        mockArn("memory-policy-secret-prod-password"),
+      ]);
     });
 
     it("비밀번호 삭제 권한은 부여하지 않는다.", async () => {

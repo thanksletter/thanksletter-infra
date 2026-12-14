@@ -3,6 +3,8 @@ set -euo pipefail
 umask 077
 
 readonly APP_DIR=/opt/thanksletter-redis
+readonly ENVS_DIR="$APP_DIR/envs"
+readonly PROJECT_PREFIX=thanksletter-redis-
 readonly DATA_DIR=/var/lib/thanksletter-redis
 readonly REDIS_UID=999
 readonly PASSWORD_LENGTH=40
@@ -78,22 +80,46 @@ ensure_password() {
 }
 
 write_acl() {
+  local env_dir="$1"
   local password_hash
   password_hash=$(aws secretsmanager get-secret-value --secret-id "$SECRET_ARN" --query SecretString --output text \
     | tr -d '\n' | sha256sum | cut -d ' ' -f 1)
-  printf 'user default on #%s ~* &* +@all\n' "$password_hash" >"$APP_DIR/users.acl"
+  printf 'user default on #%s ~* &* +@all\n' "$password_hash" >"$env_dir/users.acl"
 }
 
 start_redis() {
-  install -d -m 0700 -o "$REDIS_UID" "$DATA_DIR"
-  chown "$REDIS_UID" "$APP_DIR/users.acl" "$APP_DIR/redis.conf"
-  chmod 0400 "$APP_DIR/users.acl" "$APP_DIR/redis.conf"
-  docker compose --env-file "$APP_DIR/settings.env" -f "$APP_DIR/compose.yaml" up -d --force-recreate --remove-orphans
+  local env_dir="$1"
+  install -d -m 0700 -o "$REDIS_UID" "$DATA_DIR/$REDIS_ENV"
+  chown "$REDIS_UID" "$env_dir/users.acl" "$env_dir/redis.conf"
+  chmod 0400 "$env_dir/users.acl" "$env_dir/redis.conf"
+  docker compose --env-file "$env_dir/redis.env" -f "$APP_DIR/compose.yaml" up -d --force-recreate --remove-orphans
+}
+
+start_environment() {
+  local env_dir="$1"
+  (
+    set -a
+    . "$env_dir/redis.env"
+    set +a
+    ensure_password
+    write_acl "$env_dir"
+    start_redis "$env_dir"
+  )
+}
+
+stop_removed_environments() {
+  local project
+  while read -r project; do
+    if [ ! -d "$ENVS_DIR/${project#"$PROJECT_PREFIX"}" ]; then
+      docker compose -p "$project" down
+    fi
+  done < <(docker ps -a --format '{{.Label "com.docker.compose.project"}}' | grep "^$PROJECT_PREFIX" | sort -u || true)
 }
 
 configure_swap
 configure_kernel
 install_docker
-ensure_password
-write_acl
-start_redis
+for env_dir in "$ENVS_DIR"/*/; do
+  start_environment "${env_dir%/}"
+done
+stop_removed_environments

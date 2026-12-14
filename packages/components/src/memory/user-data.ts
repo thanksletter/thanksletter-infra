@@ -1,10 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import type { Env } from "../env";
 
 export const FILES_DIR = join(__dirname, "files");
 export const SETUP_SCRIPT_PATH = join(FILES_DIR, "setup.sh");
 export const COMPOSE_FILE_PATH = join(FILES_DIR, "compose.yaml");
 export const APP_DIR = "/opt/thanksletter-redis";
+export const ENVS_DIR = `${APP_DIR}/envs`;
 
 const CONTAINER_CONFIG_DIR = "/usr/local/etc/redis";
 const MIME_BOUNDARY = "==THANKSLETTER-REDIS==";
@@ -15,12 +17,17 @@ export interface RedisConfigArgs {
   redisConfig: Record<string, string>;
 }
 
-export interface MemoryUserDataArgs extends RedisConfigArgs {
-  region: string;
+export interface RedisInstanceArgs extends RedisConfigArgs {
+  env: Env;
   secretArn: string;
-  logGroupName: string;
   containerMemoryMb: number;
+}
+
+export interface MemoryUserDataArgs {
+  region: string;
+  logGroupName: string;
   swapMb: number;
+  instances: RedisInstanceArgs[];
 }
 
 export function redisConfig(args: RedisConfigArgs): string {
@@ -33,14 +40,18 @@ export function redisConfig(args: RedisConfigArgs): string {
 }
 
 export function settingsEnv(args: MemoryUserDataArgs): string {
+  return [`AWS_REGION=${args.region}`, `LOG_GROUP_NAME=${args.logGroupName}`, `SWAP_MB=${args.swapMb}`, ""].join(
+    "\n",
+  );
+}
+
+export function redisEnv(args: RedisInstanceArgs): string {
   return [
-    `AWS_REGION=${args.region}`,
+    `REDIS_ENV=${args.env}`,
     `SECRET_ARN=${args.secretArn}`,
-    `LOG_GROUP_NAME=${args.logGroupName}`,
     `REDIS_PORT=${args.port}`,
     `CONTAINER_MEMORY_MB=${args.containerMemoryMb}`,
     `CONTAINER_MEMSWAP_MB=${args.containerMemoryMb * MEMSWAP_RATIO}`,
-    `SWAP_MB=${args.swapMb}`,
     "",
   ].join("\n");
 }
@@ -54,11 +65,16 @@ export function bootScript(args: MemoryUserDataArgs): string {
     "#!/bin/bash",
     "set -euo pipefail",
     "umask 077",
+    `rm -rf "${ENVS_DIR}"`,
     `install -d -m 0700 "${APP_DIR}"`,
     writeFile(`${APP_DIR}/settings.env`, settingsEnv(args)),
-    writeFile(`${APP_DIR}/redis.conf`, redisConfig(args)),
     writeFile(`${APP_DIR}/compose.yaml`, readFileSync(COMPOSE_FILE_PATH, "utf8")),
     writeFile(`${APP_DIR}/setup.sh`, readFileSync(SETUP_SCRIPT_PATH, "utf8")),
+    ...args.instances.flatMap((instance) => [
+      `install -d -m 0700 "${ENVS_DIR}/${instance.env}"`,
+      writeFile(`${ENVS_DIR}/${instance.env}/redis.env`, redisEnv(instance)),
+      writeFile(`${ENVS_DIR}/${instance.env}/redis.conf`, redisConfig(instance)),
+    ]),
     `bash "${APP_DIR}/setup.sh"`,
     "",
   ].join("\n");

@@ -1,4 +1,4 @@
-name: thanksletter-redis
+name: thanksletter-redis-${REDIS_ENV}
 services:
   redis:
     image: public.ecr.aws/docker/library/redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
@@ -7,9 +7,9 @@ services:
     ports:
       - "${REDIS_PORT}:${REDIS_PORT}"
     volumes:
-      - /opt/thanksletter-redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
-      - /opt/thanksletter-redis/users.acl:/usr/local/etc/redis/users.acl:ro
-      - /var/lib/thanksletter-redis:/data
+      - /opt/thanksletter-redis/envs/${REDIS_ENV}/redis.conf:/usr/local/etc/redis/redis.conf:ro
+      - /opt/thanksletter-redis/envs/${REDIS_ENV}/users.acl:/usr/local/etc/redis/users.acl:ro
+      - /var/lib/thanksletter-redis/${REDIS_ENV}:/data
     mem_limit: ${CONTAINER_MEMORY_MB}m
     memswap_limit: ${CONTAINER_MEMSWAP_MB}m
     ulimits:
@@ -22,4 +22,4 @@ services:
       options:
         awslogs-region: ${AWS_REGION}
         awslogs-group: ${LOG_GROUP_NAME}
-        awslogs-stream: redis
+        awslogs-stream: redis-${REDIS_ENV}

@@ -262,8 +262,13 @@ const memories = new Map(
       amiId: memoryAmiId,
       vpcId: network.vpcId,
       subnetId: network.subnetIds[spec.subnetGroup][spec.az],
-      clientSecurityGroupIds: spec.clients.flatMap((client) =>
-        [...config.services[client].environments.keys()].map((env) => requireService(client, env).securityGroupId),
+      clientSecurityGroupIds: Object.fromEntries(
+        spec.environments.map((env) => [
+          env,
+          spec.clients
+            .filter((client) => config.services[client].environments.has(env))
+            .map((client) => requireService(client, env).securityGroupId),
+        ]),
       ),
       settings: config.memorySecrets.apply((secrets) => requireMemorySecret(secrets, key)),
     }),
@@ -342,5 +347,5 @@ export const memoryEndpoints = pulumi.secret(
   Object.fromEntries([...memories].map(([key, memory]) => [key, memory.endpoint])),
 );
 export const memorySecretArns = pulumi.secret(
-  Object.fromEntries([...memories].map(([key, memory]) => [key, memory.secretArn])),
+  Object.fromEntries([...memories].map(([key, memory]) => [key, memory.secretArns])),
 );

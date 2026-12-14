@@ -12,17 +12,26 @@ import {
 } from "./validate";
 
 const MEMORY = {
-  instanceType: "t4g.nano",
+  instanceType: "t4g.micro",
   subnetGroup: "api",
   az: "ap-northeast-2a",
+  environments: ["dev", "prod"],
+};
+
+const INSTANCE = {
+  port: 16379,
+  containerMemoryMb: 256,
+  redisConfig: { maxmemory: "100mb", "maxmemory-policy": "noeviction", appendonly: "yes" },
 };
 
 const SECRET = {
-  port: 16379,
-  containerMemoryMb: 256,
   swapMb: 512,
-  redisConfig: { maxmemory: "100mb", "maxmemory-policy": "noeviction", appendonly: "yes" },
+  environments: { dev: INSTANCE, prod: { ...INSTANCE, port: 16380 } },
 };
+
+function secretWithDev(dev: Record<string, unknown>) {
+  return { ...SECRET, environments: { ...SECRET.environments, dev } };
+}
 
 const NETWORK = parseNetworkSpec({
   vpcCidr: "10.0.0.0/16",
@@ -95,6 +104,33 @@ describe("메모리 저장소 설정", () => {
     });
   });
 
+  describe("환경을 지정하지 않으면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => parseMemoriesSpec({ main: { ...MEMORY, environments: [] } }),
+        /memories\.main\.environments/,
+      );
+    });
+  });
+
+  describe("없는 환경을 지정하면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => parseMemoriesSpec({ main: { ...MEMORY, environments: ["stage"] } }),
+        /memories\.main\.environments\[0\]: 환경 이름은 dev, prod 중 하나여야 합니다/,
+      );
+    });
+  });
+
+  describe("같은 환경을 두 번 지정하면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => parseMemoriesSpec({ main: { ...MEMORY, environments: ["dev", "dev"] } }),
+        /memories\.main\.environments\[1\]: dev 환경이 중복되었습니다/,
+      );
+    });
+  });
+
   describe("디스크가 8GB보다 작으면", () => {
     it("오류가 발생한다.", () => {
       assert.throws(
@@ -113,7 +149,7 @@ describe("메모리 저장소 설정", () => {
     });
   });
 
-  describe("메모리 값을 평문 설정에 지정하면", () => {
+  describe("Redis 값을 평문 설정에 지정하면", () => {
     it("오류가 발생한다.", () => {
       assert.throws(
         () => parseMemoriesSpec({ main: { ...MEMORY, containerMemoryMb: 256 } }),
@@ -186,17 +222,40 @@ describe("메모리 저장소 비밀 설정", () => {
     });
   });
 
+  describe("스왑 크기를 지정하지 않으면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => parseMemorySecretsSpec({ main: { environments: SECRET.environments } }),
+        /memorySecrets\.main\.swapMb: 값을 지정해야 합니다/,
+      );
+    });
+  });
+
+  describe("없는 환경의 Redis 설정을 지정하면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => parseMemorySecretsSpec({ main: { ...SECRET, environments: { stage: INSTANCE } } }),
+        /memorySecrets\.main\.environments\.stage: 환경 이름은 dev, prod 중 하나여야 합니다/,
+      );
+    });
+  });
+
+  describe("환경끼리 같은 포트를 지정하면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => parseMemorySecretsSpec({ main: { ...SECRET, environments: { dev: INSTANCE, prod: INSTANCE } } }),
+        /memorySecrets\.main\.environments: 환경마다 다른 포트를 지정해야 합니다/,
+      );
+    });
+  });
+
   describe("포트를 지정하지 않으면", () => {
     it("오류가 발생한다.", () => {
-      const withoutPort = {
-        containerMemoryMb: SECRET.containerMemoryMb,
-        swapMb: SECRET.swapMb,
-        redisConfig: SECRET.redisConfig,
-      };
+      const withoutPort = { containerMemoryMb: INSTANCE.containerMemoryMb, redisConfig: INSTANCE.redisConfig };
 
       assert.throws(
-        () => parseMemorySecretsSpec({ main: withoutPort }),
-        /memorySecrets\.main\.port: 값을 지정해야 합니다/,
+        () => parseMemorySecretsSpec({ main: secretWithDev(withoutPort) }),
+        /memorySecrets\.main\.environments\.dev\.port: 값을 지정해야 합니다/,
       );
     });
   });
@@ -204,8 +263,8 @@ describe("메모리 저장소 비밀 설정", () => {
   describe("1024보다 작은 포트를 지정하면", () => {
     it("오류가 발생한다.", () => {
       assert.throws(
-        () => parseMemorySecretsSpec({ main: { ...SECRET, port: 80 } }),
-        /memorySecrets\.main\.port: 1024~65535 사이의 정수/,
+        () => parseMemorySecretsSpec({ main: secretWithDev({ ...INSTANCE, port: 80 }) }),
+        /memorySecrets\.main\.environments\.dev\.port: 1024~65535 사이의 정수/,
       );
     });
   });
@@ -213,70 +272,69 @@ describe("메모리 저장소 비밀 설정", () => {
   describe("컨테이너 메모리가 Redis 최대 메모리의 2배보다 작으면", () => {
     it("오류가 발생한다.", () => {
       assert.throws(
-        () => parseMemorySecretsSpec({ main: { ...SECRET, containerMemoryMb: 199 } }),
-        /memorySecrets\.main\.containerMemoryMb: Redis 최대 메모리의 2배 이상이어야 합니다/,
+        () => parseMemorySecretsSpec({ main: secretWithDev({ ...INSTANCE, containerMemoryMb: 199 }) }),
+        /memorySecrets\.main\.environments\.dev\.containerMemoryMb: Redis 최대 메모리의 2배 이상이어야 합니다/,
       );
     });
   });
 
   describe("컨테이너 메모리가 Redis 최대 메모리의 정확히 2배이면", () => {
     it("그대로 읽는다.", () => {
-      const secrets = parseMemorySecretsSpec({ main: { ...SECRET, containerMemoryMb: 200 } });
+      const secrets = parseMemorySecretsSpec({ main: secretWithDev({ ...INSTANCE, containerMemoryMb: 200 }) });
 
-      assert.equal(secrets.main.containerMemoryMb, 200);
+      assert.equal(secrets.main.environments.dev?.containerMemoryMb, 200);
     });
   });
 
   describe("Redis 최대 메모리를 지정하지 않으면", () => {
     it("오류가 발생한다.", () => {
       assert.throws(
-        () => parseMemorySecretsSpec({ main: { ...SECRET, redisConfig: { appendonly: "yes" } } }),
-        /memorySecrets\.main\.redisConfig\.maxmemory: MB 단위로 지정해야 합니다/,
+        () => parseMemorySecretsSpec({ main: secretWithDev({ ...INSTANCE, redisConfig: { appendonly: "yes" } }) }),
+        /memorySecrets\.main\.environments\.dev\.redisConfig\.maxmemory: MB 단위로 지정해야 합니다/,
       );
     });
   });
 
   describe("Redis 최대 메모리를 MB가 아닌 단위로 지정하면", () => {
     it("오류가 발생한다.", () => {
+      const redisConfig = { ...INSTANCE.redisConfig, maxmemory: "1gb" };
+
       assert.throws(
-        () => parseMemorySecretsSpec({ main: { ...SECRET, redisConfig: { ...SECRET.redisConfig, maxmemory: "1gb" } } }),
-        /memorySecrets\.main\.redisConfig\.maxmemory: MB 단위로 지정해야 합니다/,
+        () => parseMemorySecretsSpec({ main: secretWithDev({ ...INSTANCE, redisConfig }) }),
+        /memorySecrets\.main\.environments\.dev\.redisConfig\.maxmemory: MB 단위로 지정해야 합니다/,
       );
     });
   });
 
   describe("지원하지 않는 메모리 정책을 지정하면", () => {
     it("오류가 발생한다.", () => {
+      const redisConfig = { ...INSTANCE.redisConfig, "maxmemory-policy": "lru" };
+
       assert.throws(
-        () =>
-          parseMemorySecretsSpec({
-            main: { ...SECRET, redisConfig: { ...SECRET.redisConfig, "maxmemory-policy": "lru" } },
-          }),
-        /memorySecrets\.main\.redisConfig\.maxmemory-policy: noeviction, volatile-lru/,
+        () => parseMemorySecretsSpec({ main: secretWithDev({ ...INSTANCE, redisConfig }) }),
+        /memorySecrets\.main\.environments\.dev\.redisConfig\.maxmemory-policy: noeviction, volatile-lru/,
       );
     });
   });
 
   describe("접속 정보와 관련된 Redis 설정을 지정하면", () => {
     it("오류가 발생한다.", () => {
+      const redisConfig = { ...INSTANCE.redisConfig, requirepass: "secret" };
+
       assert.throws(
-        () =>
-          parseMemorySecretsSpec({
-            main: { ...SECRET, redisConfig: { ...SECRET.redisConfig, requirepass: "secret" } },
-          }),
-        /memorySecrets\.main\.redisConfig\.requirepass: 접속 정보와 관련된 설정은 지정할 수 없습니다/,
+        () => parseMemorySecretsSpec({ main: secretWithDev({ ...INSTANCE, redisConfig }) }),
+        /memorySecrets\.main\.environments\.dev\.redisConfig\.requirepass: 접속 정보와 관련된 설정은 지정할 수 없습니다/,
       );
     });
   });
 
   describe("Redis 설정 값에 줄바꿈이 있으면", () => {
     it("오류가 발생한다.", () => {
+      const redisConfig = { ...INSTANCE.redisConfig, appendonly: "yes\nport 6379" };
+
       assert.throws(
-        () =>
-          parseMemorySecretsSpec({
-            main: { ...SECRET, redisConfig: { ...SECRET.redisConfig, appendonly: "yes\nport 6379" } },
-          }),
-        /memorySecrets\.main\.redisConfig\.appendonly: 값을 한 줄 문자열로 지정해야 합니다/,
+        () => parseMemorySecretsSpec({ main: secretWithDev({ ...INSTANCE, redisConfig }) }),
+        /memorySecrets\.main\.environments\.dev\.redisConfig\.appendonly: 값을 한 줄 문자열로 지정해야 합니다/,
       );
     });
   });
@@ -300,6 +358,30 @@ describe("메모리 저장소 비밀 설정", () => {
       assert.throws(
         () => validateMemorySecretsSpec(secrets, memories),
         /memorySecrets\.session: session 메모리 저장소가 없습니다/,
+      );
+    });
+  });
+
+  describe("메모리 저장소의 환경에 Redis 설정이 없으면", () => {
+    it("오류가 발생한다.", () => {
+      const memories = parseMemoriesSpec({ main: MEMORY });
+      const secrets = parseMemorySecretsSpec({ main: { ...SECRET, environments: { dev: INSTANCE } } });
+
+      assert.throws(
+        () => validateMemorySecretsSpec(secrets, memories),
+        /memorySecrets\.main\.environments\.prod: prod 환경의 Redis 설정을 지정해야 합니다/,
+      );
+    });
+  });
+
+  describe("메모리 저장소에 없는 환경의 Redis 설정을 지정하면", () => {
+    it("오류가 발생한다.", () => {
+      const memories = parseMemoriesSpec({ main: { ...MEMORY, environments: ["dev"] } });
+      const secrets = parseMemorySecretsSpec({ main: SECRET });
+
+      assert.throws(
+        () => validateMemorySecretsSpec(secrets, memories),
+        /memorySecrets\.main\.environments\.prod: main 메모리 저장소에 prod 환경이 없습니다/,
       );
     });
   });
