@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import type * as pulumi from "@pulumi/pulumi";
 import { type MockInputs, mockArn, recordPulumiMocks, valueOf } from "../pulumi-mocks";
 import {
+  type BucketAccessPolicyDocument,
   type ContainerDefinition,
   FargateService,
   type FargateServiceArgs,
@@ -41,6 +42,8 @@ const ARGS: FargateServiceArgs = {
   environmentVariables: {},
   secretArnVariables: {},
   redeployTriggers: {},
+  buckets: [],
+  bucketArns: [],
 };
 
 const BLUE_GREEN_ARGS: FargateServiceArgs = { ...ARGS, deploymentStrategy: "blueGreen" };
@@ -312,6 +315,38 @@ describe("Fargate 서비스", () => {
       const policy: ExecutionRoleTrustPolicyDocument = JSON.parse(String(created.executionRole.assumeRolePolicy));
 
       assert.deepEqual(policy.Statement[0].Principal, { Service: "ecs-tasks.amazonaws.com" });
+    });
+  });
+
+  describe("작업 역할", () => {
+    const BUCKET_ARN = "arn:aws:s3:::thanksletter-dev-note-photos";
+
+    it("작업 정의에 작업 역할을 연결한다.", async () => {
+      const created = await createService("task-role", ARGS);
+
+      assert.equal(created.taskDefinition.taskRoleArn, mockArn("task-role-task-role"));
+    });
+
+    it("버킷을 지정하면 지정한 버킷의 객체만 읽고 쓸 수 있다.", async () => {
+      const recorder = await recordPulumiMocks();
+      new FargateService("task-buckets", { ...ARGS, bucketArns: [BUCKET_ARN] });
+      await recorder.settle();
+
+      const [policy] = recorder.inputsOf("aws:iam/rolePolicy:RolePolicy");
+      const document: BucketAccessPolicyDocument = JSON.parse(String(policy.policy));
+
+      assert.deepEqual(document.Statement, [
+        { Effect: "Allow", Action: ["s3:ListBucket"], Resource: [BUCKET_ARN] },
+        { Effect: "Allow", Action: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], Resource: [`${BUCKET_ARN}/*`] },
+      ]);
+    });
+
+    it("버킷을 지정하지 않으면 작업 역할에 권한을 주지 않는다.", async () => {
+      const recorder = await recordPulumiMocks();
+      new FargateService("task-no-buckets", ARGS);
+      await recorder.settle();
+
+      assert.equal(recorder.inputsOf("aws:iam/rolePolicy:RolePolicy").length, 0);
     });
   });
 
