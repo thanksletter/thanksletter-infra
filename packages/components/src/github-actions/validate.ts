@@ -1,7 +1,7 @@
 import type { RepositoriesSpec } from "../container-registry";
 import type { ServicesSpec } from "../container-service";
 import { ENVS, type Env, isEnv } from "../env";
-import { ConfigErrors, FieldReader, isFields, readNamedEntries } from "../validation";
+import { ConfigErrors, FieldReader, isFields, parseNamedSpecs, readNamedEntries } from "../validation";
 import type { EcsDeploySpec, GithubActionsRoleSpec, GithubActionsRolesSpec } from "./spec";
 
 const ERROR_TITLE = "GitHub Actions 역할 설정이 올바르지 않습니다";
@@ -70,33 +70,27 @@ function parseEcsDeploy(value: unknown, path: string, errors: ConfigErrors): Ecs
 }
 
 export function parseGithubActionsRolesSpec(value: unknown, path = "githubActionsRoles"): GithubActionsRolesSpec {
-  const errors = new ConfigErrors();
-  const specs: GithubActionsRolesSpec = {};
-  for (const [name, entry] of readNamedEntries(value, path, errors)) {
-    const reader = FieldReader.of(entry, `${path}.${name}`, ROLE_KEYS, errors);
-    if (reader === null || !isFields(entry)) {
-      continue;
-    }
+  return parseNamedSpecs(value, path, ROLE_KEYS, ERROR_TITLE, (reader, entry) => {
     const repository = reader.string(ROLE_KEY.repository);
     if (repository !== "" && !REPOSITORY_PATTERN.test(repository)) {
-      errors.add(`${reader.at(ROLE_KEY.repository)}: 소유자@소유자ID/저장소@저장소ID 형식으로 지정해야 합니다.`);
+      reader.errors.add(`${reader.at(ROLE_KEY.repository)}: 소유자@소유자ID/저장소@저장소ID 형식으로 지정해야 합니다.`);
     }
     const branches = reader.stringList(ROLE_KEY.branches, OPTIONAL_LIST);
-    checkEach(branches, BRANCH_PATTERN, reader.at(ROLE_KEY.branches), "브랜치", errors);
+    checkEach(branches, BRANCH_PATTERN, reader.at(ROLE_KEY.branches), "브랜치", reader.errors);
     const environments = reader.stringList(ROLE_KEY.environments, OPTIONAL_LIST);
-    checkEach(environments, ENVIRONMENT_PATTERN, reader.at(ROLE_KEY.environments), "환경", errors);
+    checkEach(environments, ENVIRONMENT_PATTERN, reader.at(ROLE_KEY.environments), "환경", reader.errors);
     if (branches.length + environments.length === 0) {
-      errors.add(`${reader.path}: ${ROLE_KEY.branches} 또는 ${ROLE_KEY.environments} 를 하나 이상 지정해야 합니다.`);
+      reader.errors.add(`${reader.path}: ${ROLE_KEY.branches} 또는 ${ROLE_KEY.environments} 를 하나 이상 지정해야 합니다.`);
     }
     const managedPolicies = reader.stringList(ROLE_KEY.managedPolicies, OPTIONAL_LIST);
-    checkEach(managedPolicies, MANAGED_POLICY_PATTERN, reader.at(ROLE_KEY.managedPolicies), "관리형 정책", errors);
+    checkEach(managedPolicies, MANAGED_POLICY_PATTERN, reader.at(ROLE_KEY.managedPolicies), "관리형 정책", reader.errors);
     const ecsDeploy = reader.has(ROLE_KEY.ecsDeploy)
-      ? parseEcsDeploy(entry[ROLE_KEY.ecsDeploy], reader.at(ROLE_KEY.ecsDeploy), errors)
+      ? parseEcsDeploy(entry[ROLE_KEY.ecsDeploy], reader.at(ROLE_KEY.ecsDeploy), reader.errors)
       : null;
     if (managedPolicies.length === 0 && !reader.has(ROLE_KEY.ecsDeploy)) {
-      errors.add(`${reader.path}: ${ROLE_KEY.managedPolicies} 또는 ${ROLE_KEY.ecsDeploy} 를 지정해야 합니다.`);
+      reader.errors.add(`${reader.path}: ${ROLE_KEY.managedPolicies} 또는 ${ROLE_KEY.ecsDeploy} 를 지정해야 합니다.`);
     }
-    specs[name] = {
+    return {
       repository,
       branches,
       environments,
@@ -105,9 +99,7 @@ export function parseGithubActionsRolesSpec(value: unknown, path = "githubAction
       maxSessionHours: reader.integer(ROLE_KEY.maxSessionHours, MAX_SESSION_HOURS),
       protect: reader.boolean(ROLE_KEY.protect, DEFAULT_PROTECT),
     };
-  }
-  errors.throwIfAny(ERROR_TITLE);
-  return specs;
+  });
 }
 
 export interface GithubActionsRoleReferences {

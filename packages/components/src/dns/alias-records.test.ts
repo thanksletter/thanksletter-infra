@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import * as pulumi from "@pulumi/pulumi";
+import { recordPulumiMocks } from "../pulumi-mocks";
 import { AliasRecords, type AliasRecordsArgs } from "./alias-records";
 
 const ROUTE53_RECORD_TYPE = "aws:route53/record:Record";
@@ -13,39 +14,21 @@ async function createRecords(
   name: string,
   args: AliasRecordsArgs,
 ): Promise<{ fqdns: string[]; records: Inputs[]; zoneQueries: Inputs[] }> {
-  const records: Inputs[] = [];
-  const zoneQueries: Inputs[] = [];
-
-  await pulumi.runtime.setMocks(
-    {
-      newResource(resource) {
-        const inputs: Inputs = resource.inputs;
-        switch (resource.type) {
-          case AliasRecords.TYPE:
-            return { id: undefined, state: inputs };
-          case ROUTE53_RECORD_TYPE:
-            records.push(inputs);
-            return { id: `${resource.name}-id`, state: { ...inputs, fqdn: inputs.name } };
-          default:
-            throw new Error(`예상하지 않은 리소스가 생성되었습니다: ${resource.type}`);
-        }
-      },
-      call(call) {
-        if (call.token !== ROUTE53_GET_ZONE_TOKEN) {
-          throw new Error(`예상하지 않은 조회가 실행되었습니다: ${call.token}`);
-        }
-        zoneQueries.push(call.inputs);
-        return { zoneId: ZONE_ID, name: call.inputs.name, privateZone: false };
-      },
+  const recorder = await recordPulumiMocks({
+    types: [ROUTE53_RECORD_TYPE],
+    state: (_type, _name, inputs) => ({ fqdn: inputs.name }),
+    calls: {
+      [ROUTE53_GET_ZONE_TOKEN]: (inputs) => ({ zoneId: ZONE_ID, name: inputs.name, privateZone: false }),
     },
-    "thanksletter",
-    "dev",
-    false,
-  );
+  });
 
   const aliasRecords = new AliasRecords(name, args);
   const outputs = await pulumi.runtime.serializeProperties(name, { fqdns: aliasRecords.fqdns });
-  return { fqdns: outputs.fqdns, records, zoneQueries };
+  return {
+    fqdns: outputs.fqdns,
+    records: recorder.inputsOf(ROUTE53_RECORD_TYPE),
+    zoneQueries: recorder.queriesOf(ROUTE53_GET_ZONE_TOKEN),
+  };
 }
 
 describe("별칭 레코드 컴포넌트", () => {

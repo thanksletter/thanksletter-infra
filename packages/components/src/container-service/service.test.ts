@@ -7,6 +7,7 @@ import {
   FargateService,
   type FargateServiceArgs,
   type ExecutionRoleTrustPolicyDocument,
+  type SecretReadPolicyDocument,
 } from "./service";
 
 const LOAD_BALANCER_SECURITY_GROUP_ID = "sg-alb";
@@ -34,7 +35,15 @@ const ARGS: FargateServiceArgs = {
   listenerPriority: 100,
   protect: false,
   originVerify: null,
+  deploymentStrategy: "rolling",
+  bakeTimeMinutes: 5,
+  secretVariables: [],
+  environmentVariables: {},
+  secretArnVariables: {},
 };
+
+const BLUE_GREEN_ARGS: FargateServiceArgs = { ...ARGS, deploymentStrategy: "blueGreen" };
+const REDIS_SECRET_ARN = "arn:aws:secretsmanager:ap-northeast-2:000000000000:secret:thanksletter-redis-main-dev-password";
 
 const RESOURCE_TYPE = {
   service: "aws:ecs/service:Service",
@@ -58,7 +67,9 @@ interface HealthCheck {
   matcher: string;
 }
 
-type Created = { web: FargateService } & { [K in keyof typeof RESOURCE_TYPE]: MockInputs };
+type Created = { web: FargateService; options: Map<string, pulumi.CustomResourceOptions> } & {
+  [K in keyof typeof RESOURCE_TYPE]: MockInputs;
+};
 
 async function createService(
   name: string,
@@ -66,11 +77,24 @@ async function createService(
   opts?: pulumi.ComponentResourceOptions,
 ): Promise<Created> {
   const recorder = await recordPulumiMocks();
-  const web = new FargateService(name, args, opts);
+  const options = new Map<string, pulumi.CustomResourceOptions>();
+  const web = new FargateService(name, args, {
+    ...opts,
+    transformations: [
+      ...(opts?.transformations ?? []),
+      (resource) => {
+        if (resource.type.startsWith("aws:")) {
+          options.set(resource.type, resource.opts);
+        }
+        return undefined;
+      },
+    ],
+  });
   await recorder.settle();
   const inputsOf = (type: string): MockInputs => recorder.inputsOf(type)[0];
   return {
     web,
+    options,
     service: inputsOf(RESOURCE_TYPE.service),
     taskDefinition: inputsOf(RESOURCE_TYPE.taskDefinition),
     executionRole: inputsOf(RESOURCE_TYPE.executionRole),
@@ -196,20 +220,9 @@ describe("Fargate 서비스", () => {
     });
 
     it("작업 정의 변경은 무시하고 CI가 배포한 버전을 유지한다.", async () => {
-      const options = new Map<string, pulumi.CustomResourceOptions>();
+      const created = await createService("service-ignore", ARGS);
 
-      const created = await createService("service-ignore", ARGS, {
-        transformations: [
-          (resource) => {
-            if (resource.type.startsWith("aws:")) {
-              options.set(resource.type, resource.opts);
-            }
-            return undefined;
-          },
-        ],
-      });
-
-      assert.deepEqual(options.get("aws:ecs/service:Service")?.ignoreChanges, ["taskDefinition"]);
+      assert.deepEqual(created.options.get("aws:ecs/service:Service")?.ignoreChanges, ["taskDefinition"]);
     });
   });
 
@@ -421,73 +434,194 @@ describe("Fargate 서비스", () => {
 
   describe("삭제 보호를 활성화하면", () => {
     it("서비스에 삭제 보호를 적용한다.", async () => {
-      const options = new Map<string, pulumi.CustomResourceOptions>();
+      const created = await createService("protect-on-service", { ...ARGS, protect: true });
 
-      const created = await createService("protect-on-service", { ...ARGS, protect: true }, {
-        transformations: [
-          (resource) => {
-            if (resource.type.startsWith("aws:")) {
-              options.set(resource.type, resource.opts);
-            }
-            return undefined;
-          },
-        ],
-      });
-
-      assert.equal(options.get("aws:ecs/service:Service")?.protect, true);
+      assert.equal(created.options.get("aws:ecs/service:Service")?.protect, true);
     });
 
     it("로그 그룹에 삭제 보호를 적용한다.", async () => {
-      const options = new Map<string, pulumi.CustomResourceOptions>();
+      const created = await createService("protect-on-logs", { ...ARGS, protect: true });
 
-      const created = await createService("protect-on-logs", { ...ARGS, protect: true }, {
-        transformations: [
-          (resource) => {
-            if (resource.type.startsWith("aws:")) {
-              options.set(resource.type, resource.opts);
-            }
-            return undefined;
-          },
-        ],
-      });
-
-      assert.equal(options.get("aws:cloudwatch/logGroup:LogGroup")?.protect, true);
+      assert.equal(created.options.get("aws:cloudwatch/logGroup:LogGroup")?.protect, true);
     });
   });
 
   describe("삭제 보호를 비활성화하면", () => {
     it("서비스에 삭제 보호를 적용하지 않는다.", async () => {
-      const options = new Map<string, pulumi.CustomResourceOptions>();
+      const created = await createService("protect-off-service", ARGS);
 
-      const created = await createService("protect-off-service", ARGS, {
-        transformations: [
-          (resource) => {
-            if (resource.type.startsWith("aws:")) {
-              options.set(resource.type, resource.opts);
-            }
-            return undefined;
-          },
-        ],
-      });
-
-      assert.equal(options.get("aws:ecs/service:Service")?.protect, false);
+      assert.equal(created.options.get("aws:ecs/service:Service")?.protect, false);
     });
 
     it("로그 그룹에 삭제 보호를 적용하지 않는다.", async () => {
-      const options = new Map<string, pulumi.CustomResourceOptions>();
+      const created = await createService("protect-off-logs", ARGS);
 
-      const created = await createService("protect-off-logs", ARGS, {
-        transformations: [
-          (resource) => {
-            if (resource.type.startsWith("aws:")) {
-              options.set(resource.type, resource.opts);
-            }
-            return undefined;
+      assert.equal(created.options.get("aws:cloudwatch/logGroup:LogGroup")?.protect, false);
+    });
+  });
+
+  describe("블루/그린 배포를 사용하면", () => {
+    it("대기용 대상 그룹을 하나 더 생성한다.", async () => {
+      const recorder = await recordPulumiMocks();
+      new FargateService("blue-green-target-groups", BLUE_GREEN_ARGS);
+      await recorder.settle();
+
+      const names = recorder.namesOf(RESOURCE_TYPE.targetGroup);
+
+      assert.deepEqual(names, ["blue-green-target-groups-tg", "blue-green-target-groups-tg2"]);
+    });
+
+    it("대기용 대상 그룹 이름은 서비스 이름으로 고정한다.", async () => {
+      const recorder = await recordPulumiMocks();
+      new FargateService("blue-green-target-group-name", BLUE_GREEN_ARGS);
+      await recorder.settle();
+
+      const [, standby] = recorder.inputsOf(RESOURCE_TYPE.targetGroup);
+
+      assert.equal(standby.name, "thanksletter-dev-web-tg2");
+    });
+
+    it("서비스 이름이 길어 대상 그룹 이름 제한을 넘으면 오류가 발생한다.", () => {
+      assert.throws(
+        () => new FargateService("blue-green-long-name", { ...BLUE_GREEN_ARGS, serviceName: "thanksletter-production-api-x" }),
+        /대상 그룹 이름 제한\(32자\)을 넘습니다/,
+      );
+    });
+
+    it("리스너 규칙은 운영 대상 그룹에만 트래픽을 보낸다.", async () => {
+      const created = await createService("blue-green-rule", BLUE_GREEN_ARGS);
+
+      const actions = created.listenerRule.actions;
+
+      assert.deepEqual(actions, [
+        {
+          type: "forward",
+          forward: {
+            targetGroups: [
+              { arn: mockArn("blue-green-rule-tg"), weight: 100 },
+              { arn: mockArn("blue-green-rule-tg2"), weight: 0 },
+            ],
           },
-        ],
+        },
+      ]);
+    });
+
+    it("ECS가 바꾸는 리스너 규칙 가중치는 무시한다.", async () => {
+      const created = await createService("blue-green-rule-ignore", BLUE_GREEN_ARGS);
+
+      assert.deepEqual(created.options.get(RESOURCE_TYPE.listenerRule)?.ignoreChanges, ["actions"]);
+    });
+
+    it("서비스 배포 방식을 블루/그린으로 지정한다.", async () => {
+      const created = await createService("blue-green-strategy", BLUE_GREEN_ARGS);
+
+      const deployment = created.service.deploymentConfiguration;
+
+      assert.deepEqual(deployment, { strategy: "BLUE_GREEN", bakeTimeInMinutes: "5" });
+    });
+
+    it("대기용 대상 그룹과 운영 리스너 규칙을 서비스에 연결한다.", async () => {
+      const created = await createService("blue-green-advanced", BLUE_GREEN_ARGS);
+
+      const [loadBalancer] = created.service.loadBalancers as { advancedConfiguration: MockInputs }[];
+
+      assert.deepEqual(loadBalancer.advancedConfiguration, {
+        alternateTargetGroupArn: mockArn("blue-green-advanced-tg2"),
+        productionListenerRule: mockArn("blue-green-advanced-rule"),
+        roleArn: mockArn("blue-green-advanced-infrastructure"),
+      });
+    });
+
+    it("ECS가 바꾸는 작업 정의와 대상 그룹 연결은 무시한다.", async () => {
+      const created = await createService("blue-green-service-ignore", BLUE_GREEN_ARGS);
+
+      assert.deepEqual(created.options.get(RESOURCE_TYPE.service)?.ignoreChanges, ["taskDefinition", "loadBalancers"]);
+    });
+  });
+
+  describe("롤링 배포를 사용하면", () => {
+    it("배포 방식 설정을 지정하지 않는다.", async () => {
+      const created = await createService("rolling-strategy", ARGS);
+
+      const deployment = created.service.deploymentConfiguration;
+
+      assert.equal(deployment, undefined);
+    });
+  });
+
+  describe("환경 변수", () => {
+    it("지정한 환경 변수를 PORT 뒤에 추가한다.", async () => {
+      const created = await createService("variables-plain", {
+        ...ARGS,
+        environmentVariables: { REDIS_HOST: "10.0.21.10" },
       });
 
-      assert.equal(options.get("aws:cloudwatch/logGroup:LogGroup")?.protect, false);
+      const [container]: ContainerDefinition[] = JSON.parse(String(created.taskDefinition.containerDefinitions));
+
+      assert.deepEqual(container.environment, [
+        { name: "PORT", value: "8080" },
+        { name: "REDIS_HOST", value: "10.0.21.10" },
+      ]);
+    });
+
+    it("비밀 값은 Secrets Manager ARN으로만 전달한다.", async () => {
+      const created = await createService("variables-secret-arn", {
+        ...ARGS,
+        secretArnVariables: { REDIS_PASSWORD: REDIS_SECRET_ARN },
+      });
+
+      const [container]: ContainerDefinition[] = JSON.parse(String(created.taskDefinition.containerDefinitions));
+
+      assert.deepEqual(container.secrets, [{ name: "REDIS_PASSWORD", valueFrom: REDIS_SECRET_ARN }]);
+    });
+  });
+
+  describe("비밀 환경 변수를 지정하면", () => {
+    const ARGS_WITH_SECRETS: FargateServiceArgs = {
+      ...ARGS,
+      secretVariables: ["ENCRYPTION_PASSWORD", "ENCRYPTION_SALT"],
+      secretArnVariables: { REDIS_PASSWORD: REDIS_SECRET_ARN },
+    };
+
+    it("서비스 전용 비밀을 생성한다.", async () => {
+      const created = await createService("variables-secret", ARGS_WITH_SECRETS);
+
+      const secretArn = created.web.variablesSecretArn;
+      assert.ok(secretArn);
+
+      assert.equal(await valueOf(secretArn), mockArn("variables-secret-variables"));
+    });
+
+    it("비밀의 키별 값을 환경 변수로 전달한다.", async () => {
+      const created = await createService("variables-secret-keys", ARGS_WITH_SECRETS);
+      const secretArn = mockArn("variables-secret-keys-variables");
+
+      const [container]: ContainerDefinition[] = JSON.parse(String(created.taskDefinition.containerDefinitions));
+
+      assert.deepEqual(container.secrets, [
+        { name: "REDIS_PASSWORD", valueFrom: REDIS_SECRET_ARN },
+        { name: "ENCRYPTION_PASSWORD", valueFrom: `${secretArn}:ENCRYPTION_PASSWORD::` },
+        { name: "ENCRYPTION_SALT", valueFrom: `${secretArn}:ENCRYPTION_SALT::` },
+      ]);
+    });
+
+    it("실행 역할은 전달할 비밀만 읽을 수 있다.", async () => {
+      const recorder = await recordPulumiMocks();
+      new FargateService("variables-secret-policy", ARGS_WITH_SECRETS);
+      await recorder.settle();
+
+      const [policy] = recorder.inputsOf("aws:iam/rolePolicy:RolePolicy");
+      const document: SecretReadPolicyDocument = JSON.parse(String(policy.policy));
+
+      assert.deepEqual(document.Statement[0].Resource, [REDIS_SECRET_ARN, mockArn("variables-secret-policy-variables")]);
+    });
+  });
+
+  describe("비밀 환경 변수를 지정하지 않으면", () => {
+    it("서비스 전용 비밀을 생성하지 않는다.", async () => {
+      const created = await createService("variables-none", ARGS);
+
+      assert.equal(created.web.variablesSecretArn, null);
     });
   });
 });

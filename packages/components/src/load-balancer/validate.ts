@@ -1,5 +1,5 @@
 import type { NetworkSpec } from "../network";
-import { ConfigErrors, FieldReader, readNamedEntries } from "../validation";
+import { ConfigErrors, parseNamedSpecs } from "../validation";
 import { LOAD_BALANCER_INGRESSES, LOAD_BALANCER_SCHEMES, type LoadBalancerSpec, type LoadBalancersSpec } from "./spec";
 
 const ERROR_TITLE = "로드 밸런서 설정이 올바르지 않습니다";
@@ -21,25 +21,15 @@ const LOAD_BALANCER_KEY = {
 const LOAD_BALANCER_KEYS: readonly string[] = Object.values(LOAD_BALANCER_KEY);
 
 export function parseLoadBalancersSpec(value: unknown, path = "loadBalancers"): LoadBalancersSpec {
-  const errors = new ConfigErrors();
-  const specs: LoadBalancersSpec = {};
-  for (const [name, entry] of readNamedEntries(value, path, errors)) {
-    const reader = FieldReader.of(entry, `${path}.${name}`, LOAD_BALANCER_KEYS, errors);
-    if (reader === null) {
-      continue;
-    }
-    specs[name] = {
-      scheme: reader.oneOf(LOAD_BALANCER_KEY.scheme, LOAD_BALANCER_SCHEMES),
-      ingress: reader.has(LOAD_BALANCER_KEY.ingress)
-        ? reader.oneOf(LOAD_BALANCER_KEY.ingress, LOAD_BALANCER_INGRESSES)
-        : DEFAULT_INGRESS,
-      subnetGroup: reader.string(LOAD_BALANCER_KEY.subnetGroup),
-      idleTimeout: reader.integer(LOAD_BALANCER_KEY.idleTimeout, IDLE_TIMEOUT),
-      protect: reader.boolean(LOAD_BALANCER_KEY.protect, DEFAULT_PROTECT),
-    };
-  }
-  errors.throwIfAny(ERROR_TITLE);
-  return specs;
+  return parseNamedSpecs(value, path, LOAD_BALANCER_KEYS, ERROR_TITLE, (reader) => ({
+    scheme: reader.oneOf(LOAD_BALANCER_KEY.scheme, LOAD_BALANCER_SCHEMES),
+    ingress: reader.has(LOAD_BALANCER_KEY.ingress)
+      ? reader.oneOf(LOAD_BALANCER_KEY.ingress, LOAD_BALANCER_INGRESSES)
+      : DEFAULT_INGRESS,
+    subnetGroup: reader.string(LOAD_BALANCER_KEY.subnetGroup),
+    idleTimeout: reader.integer(LOAD_BALANCER_KEY.idleTimeout, IDLE_TIMEOUT),
+    protect: reader.boolean(LOAD_BALANCER_KEY.protect, DEFAULT_PROTECT),
+  }));
 }
 
 export function validateLoadBalancersSpec(

@@ -3,6 +3,8 @@ import * as pulumi from "@pulumi/pulumi";
 import {
   AliasRecords,
   Bucket,
+  MemoryServer,
+  type MemorySecretsSpec,
   Certificate,
   Cluster,
   Distribution,
@@ -25,6 +27,8 @@ import {
   Network,
   Repository,
   resourceName,
+  WebAcl,
+  webAclFor,
 } from "@thanksletter/components";
 import { loadThanksletterConfig } from "./config";
 
@@ -102,8 +106,11 @@ function requireDistributionSecret(secrets: DistributionSecretsSpec, key: string
   return secret;
 }
 
-function originVerify(env: Env, loadBalancer: string): OriginVerify | null {
-  const key = config.environments.get(env)?.dns?.distribution ?? null;
+function originVerify(env: Env, loadBalancer: string, hosts: string[]): OriginVerify | null {
+  const dns = config.environments
+    .get(env)
+    ?.dns.find((candidate) => hosts.some((host) => candidate.records.includes(host)));
+  const key = dns?.distribution ?? null;
   if (key === null || config.distributions[key]?.loadBalancer !== loadBalancer) {
     return null;
   }
@@ -111,6 +118,22 @@ function originVerify(env: Env, loadBalancer: string): OriginVerify | null {
     header: ORIGIN_VERIFY_HEADER,
     token: config.distributionSecrets.apply((secrets) => requireDistributionSecret(secrets, key).originVerifyToken),
   };
+}
+
+const webAcls = new Map(
+  Object.entries(config.webAcls).map(([key, spec]) => [
+    key,
+    new WebAcl(
+      resourceName(`waf-${key}`),
+      { ...spec, webAclName: resourceName(`waf-${key}`) },
+      { providers: { aws: edgeProvider } },
+    ),
+  ]),
+);
+
+function webAclArnFor(distribution: string): pulumi.Output<string> | null {
+  const key = webAclFor(config.webAcls, distribution);
+  return key === null ? null : (webAcls.get(key)?.arn ?? null);
 }
 
 const distributions = new Map(
@@ -129,6 +152,7 @@ const distributions = new Map(
         originVerifyToken: config.distributionSecrets.apply(
           (secrets) => requireDistributionSecret(secrets, key).originVerifyToken,
         ),
+        webAclArn: webAclArnFor(key),
       }),
     ] as const;
   }),
@@ -147,6 +171,56 @@ const cluster = new Cluster(resourceName("cluster"), {
   containerInsights: false,
 });
 const region = aws.config.requireRegion();
+
+const MEMORY_AMI_PARAMETER = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64";
+
+function requireMemorySecret(secrets: MemorySecretsSpec, key: string): MemorySecretsSpec[string] {
+  const secret = secrets[key];
+  if (secret === undefined) {
+    throw new Error(`${key} 메모리 저장소의 비밀 설정이 없습니다.`);
+  }
+  return secret;
+}
+
+const memoryAmiId = aws.ssm.getParameterOutput({ name: MEMORY_AMI_PARAMETER }).value;
+const memories = new Map(
+  Object.entries(config.memories).map(([key, spec]) => [
+    key,
+    new MemoryServer(resourceName(`redis-${key}`), {
+      ...spec,
+      name: resourceName(`redis-${key}`),
+      region,
+      amiId: memoryAmiId,
+      vpcId: network.vpcId,
+      subnetId: network.subnetIds[spec.subnetGroup][spec.az],
+      settings: config.memorySecrets.apply((secrets) => requireMemorySecret(secrets, key)),
+    }),
+  ]),
+);
+
+interface MemoryClient {
+  environmentVariables: pulumi.Input<Record<string, string>>;
+  secretArnVariables: Record<string, pulumi.Input<string>>;
+}
+
+function memoryClient(service: string, env: Env): MemoryClient {
+  const found = Object.entries(config.memories).find(
+    ([, spec]) => spec.clients.includes(service) && spec.environments.includes(env),
+  );
+  const memory = found === undefined ? undefined : memories.get(found[0]);
+  const secretArn = memory?.secretArns[env];
+  if (memory === undefined || secretArn === undefined) {
+    return { environmentVariables: {}, secretArnVariables: {} };
+  }
+  return {
+    environmentVariables: pulumi.all({
+      REDIS_HOST: memory.endpoint,
+      REDIS_PORT: memory.port(env).apply(String),
+    }),
+    secretArnVariables: { REDIS_PASSWORD: secretArn },
+  };
+}
+
 const services = new Map(Object.entries(config.services).flatMap(([key, spec]) => {
   const loadBalancer = requireLoadBalancer(spec.loadBalancer);
   const repository = requireRepository(spec.repository);
@@ -165,7 +239,8 @@ const services = new Map(Object.entries(config.services).flatMap(([key, spec]) =
       repositoryUrl: repository.repositoryUrl,
       initialImageTag: `${env}-initial`,
       containerPort: config.containerPorts.apply((ports) => requireContainerPort(ports, key, env)),
-      originVerify: originVerify(env, spec.loadBalancer),
+      originVerify: originVerify(env, spec.loadBalancer, environment.hosts),
+      ...memoryClient(key, env),
     });
     return [envName(env, key), service] as const;
   });
@@ -177,6 +252,17 @@ function requireService(key: string, env: Env): FargateService {
     throw new Error(`${key} 서비스의 ${env} 환경이 없습니다.`);
   }
   return service;
+}
+
+for (const [key, spec] of Object.entries(config.memories)) {
+  const memory = memories.get(key);
+  for (const client of spec.clients) {
+    for (const env of spec.environments) {
+      if (memory !== undefined && config.services[client].environments.has(env)) {
+        memory.allowClient(env, client, requireService(client, env).securityGroupId);
+      }
+    }
+  }
 }
 
 function ecsDeployTargets(spec: EcsDeploySpec | null): EcsDeployTargets | null {
@@ -235,24 +321,24 @@ const githubActionsRoles = new Map(
   ]),
 );
 
-const environmentRecords = [...config.environments].flatMap(([env, spec]) => {
-  if (spec.dns === null) {
-    return [];
-  }
-  const target =
-    spec.dns.distribution === null
-      ? requireLoadBalancer(spec.dns.loadBalancer)
-      : requireDistribution(spec.dns.distribution);
-  const records = new AliasRecords(envName(env, "dns"), {
-    zoneName: spec.dns.zoneName,
-    records: [...spec.dns.records, ...spec.dns.redirects],
-    target:
-      target instanceof Distribution
-        ? { dnsName: target.domainName, zoneId: target.hostedZoneId }
-        : { dnsName: target.dnsName, zoneId: target.zoneId },
-    ipv6: target instanceof Distribution,
+const environmentRecords = [...config.environments]
+  .filter(([, spec]) => spec.dns.length > 0)
+  .map(([env, spec]) => {
+  const fqdns = spec.dns.map((dns, index) => {
+    const target =
+      dns.distribution === null ? requireLoadBalancer(dns.loadBalancer) : requireDistribution(dns.distribution);
+    const records = new AliasRecords(index === 0 ? envName(env, "dns") : envName(env, `dns-${dns.records[0]}`), {
+      zoneName: dns.zoneName,
+      records: [...dns.records, ...dns.redirects],
+      target:
+        target instanceof Distribution
+          ? { dnsName: target.domainName, zoneId: target.hostedZoneId }
+          : { dnsName: target.dnsName, zoneId: target.zoneId },
+      ipv6: target instanceof Distribution,
+    });
+    return records.fqdns;
   });
-  return [[env, records.fqdns] as const];
+  return [env, pulumi.all(fqdns).apply((lists) => lists.flat())] as const;
 });
 
 export const vpcId = network.vpcId;
@@ -275,6 +361,9 @@ export const domains = Object.fromEntries(environmentRecords);
 export const distributionDomainNames = Object.fromEntries(
   [...distributions].map(([key, distribution]) => [key, distribution.domainName]),
 );
+export const webAclArns = pulumi.secret(
+  Object.fromEntries([...webAcls].map(([key, webAcl]) => [key, webAcl.arn])),
+);
 export const clusterName = cluster.clusterName;
 export const databaseEndpoints = pulumi.secret(
   Object.fromEntries([...databases].map(([key, database]) => [key, database.endpoint])),
@@ -284,4 +373,10 @@ export const databaseSecretArns = pulumi.secret(
 );
 export const serviceTaskFamilies = Object.fromEntries(
   [...services].map(([name, service]) => [name, service.taskDefinitionFamily]),
+);
+export const memoryEndpoints = pulumi.secret(
+  Object.fromEntries([...memories].map(([key, memory]) => [key, memory.endpoint])),
+);
+export const memorySecretArns = pulumi.secret(
+  Object.fromEntries([...memories].map(([key, memory]) => [key, memory.secretArns])),
 );

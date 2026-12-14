@@ -10,6 +10,7 @@ import {
   createRouteTable,
   createSubnet,
   createVpc,
+  manageDefaultSecurityGroup,
   manageMainRouteTable,
 } from "./resources";
 import type { NetworkSpec } from "./spec";
@@ -39,6 +40,7 @@ export class Network extends pulumi.ComponentResource {
       { defaultRouteTableId: vpc.defaultRouteTableId },
       protectedChild,
     );
+    manageDefaultSecurityGroup(plan.defaultSecurityGroupName, { vpcId: vpc.id }, protectedChild);
     const igw = createInternetGateway(plan.internetGatewayName, { vpcId: vpc.id }, protectedChild);
 
     const subnets = new Map<SubnetPlan, aws.ec2.Subnet>();
