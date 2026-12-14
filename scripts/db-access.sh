@@ -6,6 +6,8 @@ readonly REGION=ap-northeast-2
 readonly HOST_ALIAS=thanksletter-bastion
 readonly BASTION_NAME=thanksletter-bastion-db
 readonly DATABASE_ID=thanksletter-main
+readonly MEMORY_NAME=thanksletter-redis-main
+readonly MEMORY_ENVS=(dev prod)
 readonly OS_USER=ec2-user
 readonly SSH_DIR="$HOME/.ssh"
 readonly KEY_PATH="$SSH_DIR/$HOST_ALIAS"
@@ -13,6 +15,7 @@ readonly SSH_CONFIG="$SSH_DIR/config"
 readonly BLOCK_START="# $HOST_ALIAS:start"
 readonly BLOCK_END="# $HOST_ALIAS:end"
 readonly DEFAULT_LOCAL_PORT=13306
+readonly DEFAULT_REDIS_LOCAL_PORT=16379
 
 fail() {
   echo "오류: $1" >&2
@@ -20,7 +23,7 @@ fail() {
 }
 
 usage() {
-  echo "사용법: bash scripts/db-access.sh [setup | tunnel [로컬 포트]]"
+  echo "사용법: bash scripts/db-access.sh [setup | tunnel [로컬 포트] | redis-tunnel <dev|prod> [로컬 포트] | redis-password <dev|prod>]"
 }
 
 require_command() {
@@ -64,6 +67,25 @@ bastion_id() {
 database_endpoint() {
   aws_cli rds describe-db-instances --db-instance-identifier "$DATABASE_ID" \
     --query "DBInstances[0].Endpoint.[Address,Port]" --output text
+}
+
+require_memory_env() {
+  local env="$1"
+  [[ " ${MEMORY_ENVS[*]} " == *" $env "* ]] || fail "Redis 환경은 ${MEMORY_ENVS[*]} 중 하나여야 합니다."
+}
+
+memory_endpoint() {
+  local value host port
+  value=$(aws_cli ssm get-parameter --name "/$MEMORY_NAME/$1/connection" --with-decryption \
+    --query Parameter.Value --output text)
+  host=$(sed -E 's/.*"host":"([^"]+)".*/\1/' <<<"$value")
+  port=$(sed -E 's/.*"port":([0-9]+).*/\1/' <<<"$value")
+  echo "$host $port"
+}
+
+memory_password() {
+  aws_cli secretsmanager get-secret-value --secret-id "$MEMORY_NAME-$1-password" \
+    --query SecretString --output text
 }
 
 proxy_command() {
@@ -120,21 +142,65 @@ setup() {
   echo "           User, Password: 개인 MySQL 계정"
   echo "  SSH/SSL  Use SSH tunnel 선택 후 SSH 설정을 OpenSSH config and authentication agent 로 지정하고 Host 에 $HOST_ALIAS 입력"
   echo
+  local env
+  for env in "${MEMORY_ENVS[@]}"; do
+    read -r address port <<<"$(memory_endpoint "$env")"
+    echo "IntelliJ Redis $env 데이터 소스 설정"
+    echo "  General  Host: $address"
+    echo "           Port: $port"
+    echo "           Password: bash scripts/db-access.sh redis-password $env 실행 후 붙여넣기"
+    echo "  SSH/SSL  MySQL 과 같은 SSH 터널 사용"
+    echo
+  done
   echo "로그인이 만료되면 aws sso login --profile $PROFILE 을 실행해 주세요."
+}
+
+open_tunnel() {
+  local local_port="$1" address="$2" port="$3"
+  echo "127.0.0.1:$local_port 로 접속할 수 있습니다. 종료하려면 Ctrl+C 를 누르세요."
+  exec ssh -N -o ExitOnForwardFailure=yes -L "127.0.0.1:$local_port:$address:$port" "$HOST_ALIAS"
+}
+
+require_port() {
+  [[ "$1" =~ ^[0-9]+$ ]] || fail "로컬 포트는 숫자로 지정해 주세요."
 }
 
 tunnel() {
   local local_port="${1:-$DEFAULT_LOCAL_PORT}"
-  [[ "$local_port" =~ ^[0-9]+$ ]] || fail "로컬 포트는 숫자로 지정해 주세요."
+  require_port "$local_port"
   prepare
   local address port
   read -r address port <<<"$(database_endpoint)"
-  echo "127.0.0.1:$local_port 로 접속할 수 있습니다. 종료하려면 Ctrl+C 를 누르세요."
-  exec ssh -N -o ExitOnForwardFailure=yes -L "127.0.0.1:$local_port:$address:$port" "$HOST_ALIAS"
+  open_tunnel "$local_port" "$address" "$port"
+}
+
+redis_tunnel() {
+  local env="$1" local_port="${2:-$DEFAULT_REDIS_LOCAL_PORT}"
+  require_memory_env "$env"
+  require_port "$local_port"
+  prepare
+  local address port
+  read -r address port <<<"$(memory_endpoint "$env")"
+  open_tunnel "$local_port" "$address" "$port"
+}
+
+redis_password() {
+  local env="$1"
+  require_memory_env "$env"
+  ensure_profile
+  ensure_login
+  if command -v pbcopy >/dev/null; then
+    memory_password "$env" | tr -d '\n' | pbcopy
+    echo "Redis $env 비밀번호를 클립보드에 복사했습니다."
+  else
+    memory_password "$env"
+  fi
 }
 
 case "${1:-setup}" in
   setup) setup ;;
   tunnel) tunnel "${2:-}" ;;
+  redis-tunnel) redis_tunnel "${2:-}" "${3:-}" ;;
+  redis-password) redis_password "${2:-}" ;;
   *) usage; exit 1 ;;
 esac
