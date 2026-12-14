@@ -5,6 +5,7 @@ export interface ServiceEnvironmentSpec {
   hosts: string[];
   listenerPriority: number;
   buckets: string[];
+  bakeTimeMinutes: number;
 }
 
 export type ServiceEnvironmentsSpec = ReadonlyMap<Env, ServiceEnvironmentSpec>;

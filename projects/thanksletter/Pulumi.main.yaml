@@ -264,6 +264,7 @@ config:
           listenerPriority: 300
           buckets:
             - dev-note-photos
+          bakeTimeMinutes: 1
         prod:
           desiredCount: 0
           hosts:
