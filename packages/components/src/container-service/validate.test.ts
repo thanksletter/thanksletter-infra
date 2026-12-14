@@ -15,7 +15,7 @@ import {
   validateServicesSpec,
 } from "./validate";
 
-const DEV = { desiredCount: 1, hosts: ["dev.thanksletter.com"], listenerPriority: 100 };
+const DEV = { desiredCount: 1, hosts: ["dev.thanksletter.com"], listenerPriority: 100, bakeTimeMinutes: 5 };
 
 const SERVICE = {
   repository: "web",
@@ -174,6 +174,33 @@ describe("컨테이너 서비스 설정", () => {
       });
 
       assert.equal(services.web.environments.get("dev")?.desiredCount, 1);
+    });
+  });
+
+  describe("환경의 관찰 시간을 지정하지 않으면", () => {
+    it("서비스의 관찰 시간을 사용한다.", () => {
+      const services = parseServicesSpec({
+        web: { ...SERVICE, bakeTimeMinutes: 7, environments: { dev: { hosts: DEV.hosts, listenerPriority: 100 } } },
+      });
+
+      assert.equal(services.web.environments.get("dev")?.bakeTimeMinutes, 7);
+    });
+  });
+
+  describe("환경의 관찰 시간을 지정하면", () => {
+    it("서비스의 관찰 시간 대신 환경의 관찰 시간을 사용한다.", () => {
+      const services = parseServicesSpec({
+        web: { ...SERVICE, bakeTimeMinutes: 5, environments: { dev: { ...DEV, bakeTimeMinutes: 1 } } },
+      });
+
+      assert.equal(services.web.environments.get("dev")?.bakeTimeMinutes, 1);
+    });
+
+    it("1440분을 넘으면 거부한다.", () => {
+      assert.throws(
+        () => parseServicesSpec({ web: { ...SERVICE, environments: { dev: { ...DEV, bakeTimeMinutes: 1441 } } } }),
+        /environments\.dev\.bakeTimeMinutes: 0~1440/,
+      );
     });
   });
 
