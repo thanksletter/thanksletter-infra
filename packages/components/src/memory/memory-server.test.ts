@@ -1,20 +1,36 @@
 import assert from "node:assert/strict";
 import { before, describe, it } from "node:test";
 import * as pulumi from "@pulumi/pulumi";
-import { mockArn, usePulumiMocks, valueOf } from "../pulumi-mocks";
+import { mockArn, recordPulumiMocks, valueOf } from "../pulumi-mocks";
 import {
   type InstanceRoleTrustPolicyDocument,
   type MemoryPolicyDocument,
   MemoryServer,
   type MemoryServerArgs,
+  type S3EndpointPolicyDocument,
 } from "./memory-server";
+
+const VPC_ENDPOINT_TYPE = "aws:ec2/vpcEndpoint:VpcEndpoint";
+const ARTIFACT_BUCKET_ARN = "arn:aws:s3:::thanksletter-artifacts";
+
+function useMemoryMocks(): Promise<unknown> {
+  return recordPulumiMocks({
+    state: (type, name) =>
+      type === VPC_ENDPOINT_TYPE
+        ? { dnsEntries: [{ dnsName: `${name}.secretsmanager.ap-northeast-2.vpce.amazonaws.com` }], prefixListId: "pl-s3" }
+        : {},
+  });
+}
 
 const ARGS: MemoryServerArgs = {
   name: "thanksletter-redis-main",
   region: "ap-northeast-2",
   amiId: "ami-123",
   vpcId: "vpc-123",
-  subnetId: "subnet-api-a",
+  subnetId: "subnet-cache-a",
+  routeTableIds: ["rtb-cache-a", "rtb-cache-c"],
+  artifactBucketName: "thanksletter-artifacts",
+  artifactBucketArn: ARTIFACT_BUCKET_ARN,
   settings: {
     swapMb: 1024,
     environments: {
@@ -24,13 +40,12 @@ const ARGS: MemoryServerArgs = {
   },
   instanceType: "t4g.micro",
   volumeSize: 8,
-  logRetentionDays: 7,
   environments: ["dev", "prod"],
   protect: false,
 };
 
 describe("메모리 저장소 서버", () => {
-  before(usePulumiMocks);
+  before(useMemoryMocks);
 
   describe("EC2 인스턴스", () => {
     it("지정한 인스턴스 유형을 사용한다.", async () => {
@@ -46,7 +61,7 @@ describe("메모리 저장소 서버", () => {
 
       const subnetId = await valueOf(server.instance.subnetId);
 
-      assert.equal(subnetId, "subnet-api-a");
+      assert.equal(subnetId, "subnet-cache-a");
     });
 
     it("공인 IP를 부여하지 않는다.", async () => {
@@ -172,6 +187,49 @@ describe("메모리 저장소 서버", () => {
       const policy: MemoryPolicyDocument = JSON.parse(await valueOf(server.policy.policy));
 
       assert.ok(policy.Statement.every((statement) => !statement.Action.includes("secretsmanager:DeleteSecret")));
+    });
+  });
+
+  describe("외부 통신 차단", () => {
+    it("S3는 지정한 서브넷의 라우팅 테이블에 게이트웨이 엔드포인트로 연결한다.", async () => {
+      const server = new MemoryServer("memory-s3-endpoint", ARGS);
+
+      const endpoint = await Promise.all([
+        valueOf(server.s3Endpoint.vpcEndpointType),
+        valueOf(server.s3Endpoint.routeTableIds),
+      ]);
+
+      assert.deepEqual(endpoint, ["Gateway", ["rtb-cache-a", "rtb-cache-c"]]);
+    });
+
+    it("S3 엔드포인트로는 Amazon Linux 저장소와 배포 파일 버킷의 redis 폴더만 읽을 수 있다.", async () => {
+      const server = new MemoryServer("memory-s3-policy", ARGS);
+
+      const policy: S3EndpointPolicyDocument = JSON.parse(await valueOf(server.s3Endpoint.policy));
+
+      assert.deepEqual(policy.Statement[0].Resource, [
+        "arn:aws:s3:::al2023-repos-ap-northeast-2-de612dc2/*",
+        `${ARTIFACT_BUCKET_ARN}/redis/*`,
+      ]);
+    });
+
+    it("Secrets Manager 엔드포인트는 VPC 전체 DNS를 변경하지 않는다.", async () => {
+      const server = new MemoryServer("memory-secrets-endpoint", ARGS);
+
+      const privateDns = await valueOf(server.secretsEndpoint.privateDnsEnabled);
+
+      assert.equal(privateDns, false);
+    });
+
+    it("배포 파일 버킷은 redis 폴더 읽기만 허용한다.", async () => {
+      const server = new MemoryServer("memory-policy-artifacts", ARGS);
+
+      const policy: MemoryPolicyDocument = JSON.parse(await valueOf(server.policy.policy));
+
+      assert.deepEqual(
+        policy.Statement.filter((statement) => statement.Action.some((action) => action.startsWith("s3:"))),
+        [{ Effect: "Allow", Action: ["s3:GetObject"], Resource: [`${ARTIFACT_BUCKET_ARN}/redis/*`] }],
+      );
     });
   });
 

@@ -59,6 +59,20 @@ describe("네트워크", () => {
       assert.deepEqual([id], await Promise.all(Object.values(network.subnetIds.public).map(valueOf)));
     });
 
+    it("서브넷 그룹의 라우팅 테이블 ID를 조회한다.", async () => {
+      const network = new Network("route-table-lookup", ARGS);
+
+      const ids = await Promise.all(network.routeTableIdsIn("public").map(valueOf));
+
+      assert.equal(ids.length, 1);
+    });
+
+    it("없는 서브넷 그룹의 라우팅 테이블을 조회하면 오류가 발생한다.", () => {
+      const network = new Network("route-table-lookup-missing", ARGS);
+
+      assert.throws(() => network.routeTableIdsIn("db"), /db 서브넷 그룹의 라우팅 테이블이 없습니다/);
+    });
+
     it("없는 서브넷을 조회하면 오류가 발생한다.", () => {
       const network = new Network("subnet-lookup-missing", ARGS);
 
