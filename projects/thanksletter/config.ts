@@ -1,5 +1,9 @@
 import * as pulumi from "@pulumi/pulumi";
 import {
+  parseAccessGroupsSpec,
+  parseAccessUserSecretsSpec,
+  parseAccessUsersSpec,
+  parseBastionsSpec,
   parseBucketsSpec,
   parseMemorySecretsSpec,
   parseMemoriesSpec,
@@ -15,6 +19,10 @@ import {
   parseNetworkSpec,
   parseRepositoriesSpec,
   parseServicesSpec,
+  validateAccessGroupsSpec,
+  validateAccessUserSecretsSpec,
+  validateAccessUsersSpec,
+  validateBastionsSpec,
   validateMemorySecretsSpec,
   validateMemoriesSpec,
   validateContainerPortsSpec,
@@ -52,6 +60,12 @@ export function loadThanksletterConfig() {
   const buckets = parseBucketsSpec(config.requireObject("buckets"));
   const memories = parseMemoriesSpec(config.requireObject("memories"));
   validateMemoriesSpec(memories, { network, services, buckets });
+  const bastions = parseBastionsSpec(config.requireObject("bastions"));
+  validateBastionsSpec(bastions, { network, databases, memories });
+  const accessGroups = parseAccessGroupsSpec(config.requireObject("accessGroups"));
+  validateAccessGroupsSpec(accessGroups, bastions);
+  const accessUsers = parseAccessUsersSpec(config.requireObject("accessUsers"));
+  validateAccessUsersSpec(accessUsers, accessGroups);
   return {
     network,
     certificate,
@@ -77,6 +91,14 @@ export function loadThanksletterConfig() {
       const memorySecrets = parseMemorySecretsSpec(value);
       validateMemorySecretsSpec(memorySecrets, memories);
       return memorySecrets;
+    }),
+    bastions,
+    accessGroups,
+    accessUsers,
+    accessUserSecrets: config.requireSecretObject<unknown>("accessUserSecrets").apply((value) => {
+      const accessUserSecrets = parseAccessUserSecretsSpec(value);
+      validateAccessUserSecretsSpec(accessUserSecrets, accessUsers);
+      return accessUserSecrets;
     }),
     distributions,
     distributionSecrets: config.requireSecretObject<unknown>("distributionSecrets").apply((value) => {
