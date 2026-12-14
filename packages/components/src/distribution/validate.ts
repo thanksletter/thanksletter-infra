@@ -16,7 +16,7 @@ const ERROR_TITLE = "CloudFront 배포 설정이 올바르지 않습니다";
 const SECRET_ERROR_TITLE = "CloudFront 배포 비밀 설정이 올바르지 않습니다";
 const CACHED_PATH_PATTERN = /^\/[A-Za-z0-9_\-./]*\*?$/;
 const ORIGIN_VERIFY_TOKEN_PATTERN = /^[A-Za-z0-9]{32,128}$/;
-const MIN_CACHED_PATHS = 1;
+const OPTIONAL_CACHED_PATHS = 0;
 const MAX_CACHED_PATHS = 24;
 const DEFAULT_PROTECT = false;
 const INTERNET_FACING = "internet-facing";
@@ -38,7 +38,7 @@ const SECRET_KEYS: readonly string[] = Object.values(SECRET_KEY);
 
 function parseCachedPaths(reader: FieldReader): string[] {
   const at = reader.at(DISTRIBUTION_KEY.cachedPaths);
-  const paths = reader.stringList(DISTRIBUTION_KEY.cachedPaths, MIN_CACHED_PATHS);
+  const paths = reader.stringList(DISTRIBUTION_KEY.cachedPaths, OPTIONAL_CACHED_PATHS);
   if (paths.length > MAX_CACHED_PATHS) {
     reader.errors.add(`${at}: 캐시 경로는 ${MAX_CACHED_PATHS}개까지 지정할 수 있습니다.`);
   }
@@ -70,18 +70,18 @@ export interface DistributionReferences {
 }
 
 export function distributionAliases(environments: EnvironmentsSpec, distribution: string): string[] {
-  return [...environments.values()].flatMap((environment) =>
-    environment.dns?.distribution === distribution ? [...environment.dns.records, ...environment.dns.redirects] : [],
-  );
+  return [...environments.values()]
+    .flatMap((environment) => environment.dns)
+    .flatMap((dns) => (dns.distribution === distribution ? [...dns.records, ...dns.redirects] : []));
 }
 
 export function distributionRedirects(environments: EnvironmentsSpec, distribution: string): Record<string, string> {
   return Object.fromEntries(
-    [...environments.values()].flatMap((environment) =>
-      environment.dns?.distribution === distribution
-        ? environment.dns.redirects.map((redirect) => [redirect, environment.dns?.records[0] ?? ""] as const)
-        : [],
-    ),
+    [...environments.values()]
+      .flatMap((environment) => environment.dns)
+      .flatMap((dns) =>
+        dns.distribution === distribution ? dns.redirects.map((redirect) => [redirect, dns.records[0]] as const) : [],
+      ),
   );
 }
 
@@ -128,17 +128,18 @@ export function validateDistributionsSpec(
     }
   }
   for (const [env, environment] of references.environments) {
-    const dns = environment.dns;
-    if (dns === null || dns.distribution === null) {
-      continue;
-    }
-    const target = specs[dns.distribution];
-    const dnsAt = `environments.${env}.dns.distribution`;
-    if (target === undefined) {
-      errors.add(`${dnsAt}: ${dns.distribution} 배포가 없습니다.`);
-    } else if (target.loadBalancer !== dns.loadBalancer) {
-      errors.add(`${dnsAt}: ${dns.distribution} 배포의 원본은 ${target.loadBalancer} 로드 밸런서입니다.`);
-    }
+    environment.dns.forEach((dns, index) => {
+      if (dns.distribution === null) {
+        return;
+      }
+      const target = specs[dns.distribution];
+      const dnsAt = `environments.${env}.dns[${index}].distribution`;
+      if (target === undefined) {
+        errors.add(`${dnsAt}: ${dns.distribution} 배포가 없습니다.`);
+      } else if (target.loadBalancer !== dns.loadBalancer) {
+        errors.add(`${dnsAt}: ${dns.distribution} 배포의 원본은 ${target.loadBalancer} 로드 밸런서입니다.`);
+      }
+    });
   }
   for (const [name, loadBalancer] of Object.entries(references.loadBalancers)) {
     const fronted = Object.values(specs).some((spec) => spec.loadBalancer === name);

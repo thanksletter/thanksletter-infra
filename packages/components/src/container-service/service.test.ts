@@ -7,6 +7,7 @@ import {
   FargateService,
   type FargateServiceArgs,
   type ExecutionRoleTrustPolicyDocument,
+  type SecretReadPolicyDocument,
 } from "./service";
 
 const LOAD_BALANCER_SECURITY_GROUP_ID = "sg-alb";
@@ -34,7 +35,15 @@ const ARGS: FargateServiceArgs = {
   listenerPriority: 100,
   protect: false,
   originVerify: null,
+  deploymentStrategy: "rolling",
+  bakeTimeMinutes: 5,
+  secretVariables: [],
+  environmentVariables: {},
+  secretArnVariables: {},
 };
+
+const BLUE_GREEN_ARGS: FargateServiceArgs = { ...ARGS, deploymentStrategy: "blueGreen" };
+const REDIS_SECRET_ARN = "arn:aws:secretsmanager:ap-northeast-2:000000000000:secret:thanksletter-redis-main-dev-password";
 
 const RESOURCE_TYPE = {
   service: "aws:ecs/service:Service",
@@ -448,6 +457,154 @@ describe("Fargate 서비스", () => {
       const created = await createService("protect-off-logs", ARGS);
 
       assert.equal(created.options.get("aws:cloudwatch/logGroup:LogGroup")?.protect, false);
+    });
+  });
+
+  describe("블루/그린 배포를 사용하면", () => {
+    it("대기용 대상 그룹을 하나 더 생성한다.", async () => {
+      const recorder = await recordPulumiMocks();
+      new FargateService("blue-green-target-groups", BLUE_GREEN_ARGS);
+      await recorder.settle();
+
+      const names = recorder.namesOf(RESOURCE_TYPE.targetGroup);
+
+      assert.deepEqual(names, ["blue-green-target-groups-tg", "blue-green-target-groups-tg2"]);
+    });
+
+    it("리스너 규칙은 운영 대상 그룹에만 트래픽을 보낸다.", async () => {
+      const created = await createService("blue-green-rule", BLUE_GREEN_ARGS);
+
+      const actions = created.listenerRule.actions;
+
+      assert.deepEqual(actions, [
+        {
+          type: "forward",
+          forward: {
+            targetGroups: [
+              { arn: mockArn("blue-green-rule-tg"), weight: 100 },
+              { arn: mockArn("blue-green-rule-tg2"), weight: 0 },
+            ],
+          },
+        },
+      ]);
+    });
+
+    it("ECS가 바꾸는 리스너 규칙 가중치는 무시한다.", async () => {
+      const created = await createService("blue-green-rule-ignore", BLUE_GREEN_ARGS);
+
+      assert.deepEqual(created.options.get(RESOURCE_TYPE.listenerRule)?.ignoreChanges, ["actions"]);
+    });
+
+    it("서비스 배포 방식을 블루/그린으로 지정한다.", async () => {
+      const created = await createService("blue-green-strategy", BLUE_GREEN_ARGS);
+
+      const deployment = created.service.deploymentConfiguration;
+
+      assert.deepEqual(deployment, { strategy: "BLUE_GREEN", bakeTimeInMinutes: "5" });
+    });
+
+    it("대기용 대상 그룹과 운영 리스너 규칙을 서비스에 연결한다.", async () => {
+      const created = await createService("blue-green-advanced", BLUE_GREEN_ARGS);
+
+      const [loadBalancer] = created.service.loadBalancers as { advancedConfiguration: MockInputs }[];
+
+      assert.deepEqual(loadBalancer.advancedConfiguration, {
+        alternateTargetGroupArn: mockArn("blue-green-advanced-tg2"),
+        productionListenerRule: mockArn("blue-green-advanced-rule"),
+        roleArn: mockArn("blue-green-advanced-infrastructure"),
+      });
+    });
+
+    it("ECS가 바꾸는 작업 정의와 대상 그룹 연결은 무시한다.", async () => {
+      const created = await createService("blue-green-service-ignore", BLUE_GREEN_ARGS);
+
+      assert.deepEqual(created.options.get(RESOURCE_TYPE.service)?.ignoreChanges, ["taskDefinition", "loadBalancers"]);
+    });
+  });
+
+  describe("롤링 배포를 사용하면", () => {
+    it("배포 방식 설정을 지정하지 않는다.", async () => {
+      const created = await createService("rolling-strategy", ARGS);
+
+      const deployment = created.service.deploymentConfiguration;
+
+      assert.equal(deployment, undefined);
+    });
+  });
+
+  describe("환경 변수", () => {
+    it("지정한 환경 변수를 PORT 뒤에 추가한다.", async () => {
+      const created = await createService("variables-plain", {
+        ...ARGS,
+        environmentVariables: { REDIS_HOST: "10.0.21.10" },
+      });
+
+      const [container]: ContainerDefinition[] = JSON.parse(String(created.taskDefinition.containerDefinitions));
+
+      assert.deepEqual(container.environment, [
+        { name: "PORT", value: "8080" },
+        { name: "REDIS_HOST", value: "10.0.21.10" },
+      ]);
+    });
+
+    it("비밀 값은 Secrets Manager ARN으로만 전달한다.", async () => {
+      const created = await createService("variables-secret-arn", {
+        ...ARGS,
+        secretArnVariables: { REDIS_PASSWORD: REDIS_SECRET_ARN },
+      });
+
+      const [container]: ContainerDefinition[] = JSON.parse(String(created.taskDefinition.containerDefinitions));
+
+      assert.deepEqual(container.secrets, [{ name: "REDIS_PASSWORD", valueFrom: REDIS_SECRET_ARN }]);
+    });
+  });
+
+  describe("비밀 환경 변수를 지정하면", () => {
+    const ARGS_WITH_SECRETS: FargateServiceArgs = {
+      ...ARGS,
+      secretVariables: ["ENCRYPTION_PASSWORD", "ENCRYPTION_SALT"],
+      secretArnVariables: { REDIS_PASSWORD: REDIS_SECRET_ARN },
+    };
+
+    it("서비스 전용 비밀을 생성한다.", async () => {
+      const created = await createService("variables-secret", ARGS_WITH_SECRETS);
+
+      const secretArn = created.web.variablesSecretArn;
+      assert.ok(secretArn);
+
+      assert.equal(await valueOf(secretArn), mockArn("variables-secret-variables"));
+    });
+
+    it("비밀의 키별 값을 환경 변수로 전달한다.", async () => {
+      const created = await createService("variables-secret-keys", ARGS_WITH_SECRETS);
+      const secretArn = mockArn("variables-secret-keys-variables");
+
+      const [container]: ContainerDefinition[] = JSON.parse(String(created.taskDefinition.containerDefinitions));
+
+      assert.deepEqual(container.secrets, [
+        { name: "REDIS_PASSWORD", valueFrom: REDIS_SECRET_ARN },
+        { name: "ENCRYPTION_PASSWORD", valueFrom: `${secretArn}:ENCRYPTION_PASSWORD::` },
+        { name: "ENCRYPTION_SALT", valueFrom: `${secretArn}:ENCRYPTION_SALT::` },
+      ]);
+    });
+
+    it("실행 역할은 전달할 비밀만 읽을 수 있다.", async () => {
+      const recorder = await recordPulumiMocks();
+      new FargateService("variables-secret-policy", ARGS_WITH_SECRETS);
+      await recorder.settle();
+
+      const [policy] = recorder.inputsOf("aws:iam/rolePolicy:RolePolicy");
+      const document: SecretReadPolicyDocument = JSON.parse(String(policy.policy));
+
+      assert.deepEqual(document.Statement[0].Resource, [REDIS_SECRET_ARN, mockArn("variables-secret-policy-variables")]);
+    });
+  });
+
+  describe("비밀 환경 변수를 지정하지 않으면", () => {
+    it("서비스 전용 비밀을 생성하지 않는다.", async () => {
+      const created = await createService("variables-none", ARGS);
+
+      assert.equal(created.web.variablesSecretArn, null);
     });
   });
 });

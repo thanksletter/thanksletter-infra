@@ -24,6 +24,15 @@ const ECS_TASKS_SERVICE = "ecs-tasks.amazonaws.com";
 const EXECUTION_POLICY_ARN = "arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy";
 const PROPAGATE_FROM_SERVICE = "SERVICE";
 const IGNORED_SERVICE_CHANGES = ["taskDefinition"];
+const IGNORED_BLUE_GREEN_SERVICE_CHANGES = ["taskDefinition", "loadBalancers"];
+const IGNORED_BLUE_GREEN_RULE_CHANGES = ["actions"];
+const BLUE_GREEN = "blueGreen";
+const BLUE_GREEN_STRATEGY = "BLUE_GREEN";
+const PRODUCTION_WEIGHT = 100;
+const STANDBY_WEIGHT = 0;
+const ECS_SERVICE = "ecs.amazonaws.com";
+const INFRASTRUCTURE_POLICY_ARN = "arn:aws:iam::aws:policy/AmazonECSInfrastructureRolePolicyForLoadBalancers";
+const SECRET_RECOVERY_DAYS = 30;
 
 export interface ExecutionRoleTrustPolicyDocument {
   Version: "2012-10-17";
@@ -44,12 +53,18 @@ export interface EnvironmentVariable {
   value: string;
 }
 
+export interface SecretVariable {
+  name: string;
+  valueFrom: string;
+}
+
 export interface ContainerDefinition {
   name: string;
   image: string;
   essential: true;
   portMappings: PortMapping[];
   environment: EnvironmentVariable[];
+  secrets: SecretVariable[];
   logConfiguration: {
     logDriver: typeof LOG_DRIVER;
     options: { "awslogs-group": string; "awslogs-region": string; "awslogs-stream-prefix": string };
@@ -57,10 +72,34 @@ export interface ContainerDefinition {
 }
 
 export function executionRolePolicyDocument(): ExecutionRoleTrustPolicyDocument {
+  return trustPolicyDocument(ECS_TASKS_SERVICE);
+}
+
+export function infrastructureRolePolicyDocument(): ExecutionRoleTrustPolicyDocument {
+  return trustPolicyDocument(ECS_SERVICE);
+}
+
+function trustPolicyDocument(service: string): ExecutionRoleTrustPolicyDocument {
   return {
     Version: "2012-10-17",
-    Statement: [{ Effect: "Allow", Principal: { Service: ECS_TASKS_SERVICE }, Action: "sts:AssumeRole" }],
+    Statement: [{ Effect: "Allow", Principal: { Service: service }, Action: "sts:AssumeRole" }],
   };
+}
+
+export interface SecretReadPolicyDocument {
+  Version: "2012-10-17";
+  Statement: { Effect: "Allow"; Action: string[]; Resource: string[] }[];
+}
+
+export function secretReadPolicyDocument(secretArns: string[]): SecretReadPolicyDocument {
+  return {
+    Version: "2012-10-17",
+    Statement: [{ Effect: "Allow", Action: ["secretsmanager:GetSecretValue"], Resource: secretArns }],
+  };
+}
+
+export function secretVariableValueFrom(secretArn: string, name: string): string {
+  return `${secretArn}:${name}::`;
 }
 
 export function logGroupName(serviceName: string): string {
@@ -87,6 +126,8 @@ export interface FargateServiceArgs
   initialImageTag: string;
   containerPort: pulumi.Input<number>;
   originVerify: OriginVerify | null;
+  environmentVariables: pulumi.Input<Record<string, string>>;
+  secretArnVariables: Record<string, pulumi.Input<string>>;
 }
 
 export class FargateService extends pulumi.ComponentResource {
@@ -97,6 +138,8 @@ export class FargateService extends pulumi.ComponentResource {
   readonly serviceArn: pulumi.Output<string>;
   readonly taskDefinitionFamily: pulumi.Output<string>;
   readonly executionRoleArn: pulumi.Output<string>;
+  readonly variablesSecretArn: pulumi.Output<string> | null;
+  readonly targetGroupArns: pulumi.Output<string>[];
 
   constructor(name: string, args: FargateServiceArgs, opts?: pulumi.ComponentResourceOptions) {
     super(FargateService.TYPE, name, {}, opts);
@@ -126,6 +169,50 @@ export class FargateService extends pulumi.ComponentResource {
       { role: executionRole.name, policyArn: EXECUTION_POLICY_ARN },
       child,
     );
+
+    const variablesSecret =
+      args.secretVariables.length === 0
+        ? null
+        : new aws.secretsmanager.Secret(
+            `${name}-variables`,
+            {
+              name: `${args.serviceName}-variables`,
+              description: `${args.serviceName} 비밀 환경 변수 (${args.secretVariables.join(", ")})`,
+              recoveryWindowInDays: SECRET_RECOVERY_DAYS,
+              tags: { Name: `${args.serviceName}-variables` },
+            },
+            protectedChild,
+          );
+    const secretSources = [
+      ...Object.entries(args.secretArnVariables).map(
+        ([variable, secretArn]) => [variable, pulumi.output(secretArn), null] as const,
+      ),
+      ...(variablesSecret === null
+        ? []
+        : args.secretVariables.map((variable) => [variable, variablesSecret.arn, variable] as const)),
+    ];
+    const secretVariables = pulumi.all(
+      secretSources.map(([variable, secretArn, key]) =>
+        secretArn.apply(
+          (arn): SecretVariable => ({ name: variable, valueFrom: key === null ? arn : secretVariableValueFrom(arn, key) }),
+        ),
+      ),
+    );
+    const secretPolicies =
+      secretSources.length === 0
+        ? []
+        : [
+            new aws.iam.RolePolicy(
+              `${name}-execution-secrets`,
+              {
+                role: executionRole.name,
+                policy: pulumi
+                  .all(secretSources.map(([, secretArn]) => secretArn))
+                  .apply((arns) => JSON.stringify(secretReadPolicyDocument([...new Set(arns)]))),
+              },
+              child,
+            ),
+          ];
 
     const securityGroup = new aws.ec2.SecurityGroup(
       `${name}-sg`,
@@ -159,24 +246,30 @@ export class FargateService extends pulumi.ComponentResource {
       child,
     );
 
-    const containerDefinitions = pulumi.all([args.repositoryUrl, args.containerPort]).apply(([repositoryUrl, port]) => {
-      const container: ContainerDefinition = {
-        name: args.containerName,
-        image: `${repositoryUrl}:${args.initialImageTag}`,
-        essential: true,
-        portMappings: [{ containerPort: port, protocol: TCP_PROTOCOL }],
-        environment: [{ name: PORT_VARIABLE, value: String(port) }],
-        logConfiguration: {
-          logDriver: LOG_DRIVER,
-          options: {
-            "awslogs-group": logGroupName(args.serviceName),
-            "awslogs-region": args.region,
-            "awslogs-stream-prefix": args.containerName,
+    const containerDefinitions = pulumi
+      .all([args.repositoryUrl, args.containerPort, args.environmentVariables, secretVariables])
+      .apply(([repositoryUrl, port, variables, secrets]) => {
+        const container: ContainerDefinition = {
+          name: args.containerName,
+          image: `${repositoryUrl}:${args.initialImageTag}`,
+          essential: true,
+          portMappings: [{ containerPort: port, protocol: TCP_PROTOCOL }],
+          environment: [
+            { name: PORT_VARIABLE, value: String(port) },
+            ...Object.entries(variables).map(([variableName, value]) => ({ name: variableName, value })),
+          ],
+          secrets,
+          logConfiguration: {
+            logDriver: LOG_DRIVER,
+            options: {
+              "awslogs-group": logGroupName(args.serviceName),
+              "awslogs-region": args.region,
+              "awslogs-stream-prefix": args.containerName,
+            },
           },
-        },
-      };
-      return JSON.stringify([container]);
-    });
+        };
+        return JSON.stringify([container]);
+      });
 
     const taskDefinition = new aws.ecs.TaskDefinition(
       `${name}-task`,
@@ -191,29 +284,37 @@ export class FargateService extends pulumi.ComponentResource {
         containerDefinitions,
         tags: { Name: args.serviceName },
       },
-      { parent: this, dependsOn: [logGroup] },
+      { parent: this, dependsOn: [logGroup, ...secretPolicies] },
     );
 
+    const blueGreen = args.deploymentStrategy === BLUE_GREEN;
+    const targetGroupArgs: aws.lb.TargetGroupArgs = {
+      vpcId: args.vpcId,
+      targetType: IP_TARGET,
+      port: args.containerPort,
+      protocol: HTTP_PROTOCOL,
+      deregistrationDelay: DEREGISTRATION_DELAY_SECONDS,
+      healthCheck: {
+        path: args.healthCheckPath,
+        matcher: HEALTHY_STATUS,
+        interval: HEALTH_CHECK.interval,
+        timeout: HEALTH_CHECK.timeout,
+        healthyThreshold: HEALTH_CHECK.healthyThreshold,
+        unhealthyThreshold: HEALTH_CHECK.unhealthyThreshold,
+      },
+    };
     const targetGroup = new aws.lb.TargetGroup(
       `${name}-tg`,
-      {
-        vpcId: args.vpcId,
-        targetType: IP_TARGET,
-        port: args.containerPort,
-        protocol: HTTP_PROTOCOL,
-        deregistrationDelay: DEREGISTRATION_DELAY_SECONDS,
-        healthCheck: {
-          path: args.healthCheckPath,
-          matcher: HEALTHY_STATUS,
-          interval: HEALTH_CHECK.interval,
-          timeout: HEALTH_CHECK.timeout,
-          healthyThreshold: HEALTH_CHECK.healthyThreshold,
-          unhealthyThreshold: HEALTH_CHECK.unhealthyThreshold,
-        },
-        tags: { Name: `${args.serviceName}-tg` },
-      },
+      { ...targetGroupArgs, tags: { Name: `${args.serviceName}-tg` } },
       child,
     );
+    const standbyTargetGroup = blueGreen
+      ? new aws.lb.TargetGroup(
+          `${name}-tg2`,
+          { ...targetGroupArgs, tags: { Name: `${args.serviceName}-tg-standby` } },
+          child,
+        )
+      : null;
 
     const listenerRule = new aws.lb.ListenerRule(
       `${name}-rule`,
@@ -226,11 +327,42 @@ export class FargateService extends pulumi.ComponentResource {
             ? []
             : [{ httpHeader: { httpHeaderName: args.originVerify.header, values: [args.originVerify.token] } }]),
         ],
-        actions: [{ type: FORWARD_ACTION, targetGroupArn: targetGroup.arn }],
+        actions: [
+          standbyTargetGroup === null
+            ? { type: FORWARD_ACTION, targetGroupArn: targetGroup.arn }
+            : {
+                type: FORWARD_ACTION,
+                forward: {
+                  targetGroups: [
+                    { arn: targetGroup.arn, weight: PRODUCTION_WEIGHT },
+                    { arn: standbyTargetGroup.arn, weight: STANDBY_WEIGHT },
+                  ],
+                },
+              },
+        ],
         tags: { Name: `${args.serviceName}-rule` },
       },
-      child,
+      { parent: this, ignoreChanges: blueGreen ? IGNORED_BLUE_GREEN_RULE_CHANGES : [] },
     );
+
+    const infrastructureRole = blueGreen
+      ? new aws.iam.Role(
+          `${name}-infrastructure`,
+          {
+            assumeRolePolicy: JSON.stringify(infrastructureRolePolicyDocument()),
+            tags: { Name: `${args.serviceName}-infrastructure` },
+          },
+          child,
+        )
+      : null;
+    const infrastructurePolicyAttachment =
+      infrastructureRole === null
+        ? null
+        : new aws.iam.RolePolicyAttachment(
+            `${name}-infrastructure-policy`,
+            { role: infrastructureRole.name, policyArn: INFRASTRUCTURE_POLICY_ARN },
+            child,
+          );
 
     const service = new aws.ecs.Service(
       name,
@@ -250,8 +382,19 @@ export class FargateService extends pulumi.ComponentResource {
             targetGroupArn: targetGroup.arn,
             containerName: args.containerName,
             containerPort: args.containerPort,
+            advancedConfiguration:
+              standbyTargetGroup === null || infrastructureRole === null
+                ? undefined
+                : {
+                    alternateTargetGroupArn: standbyTargetGroup.arn,
+                    productionListenerRule: listenerRule.arn,
+                    roleArn: infrastructureRole.arn,
+                  },
           },
         ],
+        deploymentConfiguration: blueGreen
+          ? { strategy: BLUE_GREEN_STRATEGY, bakeTimeInMinutes: String(args.bakeTimeMinutes) }
+          : undefined,
         healthCheckGracePeriodSeconds: HEALTH_CHECK_GRACE_PERIOD_SECONDS,
         deploymentCircuitBreaker: { enable: true, rollback: true },
         deploymentMinimumHealthyPercent: DEPLOYMENT_PERCENT.minimumHealthy,
@@ -262,8 +405,12 @@ export class FargateService extends pulumi.ComponentResource {
       {
         parent: this,
         protect: args.protect,
-        dependsOn: [listenerRule, executionPolicyAttachment],
-        ignoreChanges: IGNORED_SERVICE_CHANGES,
+        dependsOn: [
+          listenerRule,
+          executionPolicyAttachment,
+          ...(infrastructurePolicyAttachment === null ? [] : [infrastructurePolicyAttachment]),
+        ],
+        ignoreChanges: blueGreen ? IGNORED_BLUE_GREEN_SERVICE_CHANGES : IGNORED_SERVICE_CHANGES,
       },
     );
 
@@ -272,6 +419,8 @@ export class FargateService extends pulumi.ComponentResource {
     this.serviceArn = service.arn;
     this.taskDefinitionFamily = taskDefinition.family;
     this.executionRoleArn = executionRole.arn;
+    this.variablesSecretArn = variablesSecret === null ? null : variablesSecret.arn;
+    this.targetGroupArns = [targetGroup.arn, ...(standbyTargetGroup === null ? [] : [standbyTargetGroup.arn])];
     this.registerOutputs({
       securityGroupId: this.securityGroupId,
       serviceName: this.serviceName,

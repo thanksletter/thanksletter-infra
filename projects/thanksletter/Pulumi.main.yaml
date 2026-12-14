@@ -68,6 +68,11 @@ config:
       cachedPaths:
         - /_next/static/*
         - /images/*
+    api-dev:
+      loadBalancer: public
+      originDomain: origin-api-dev.thanksletter.com
+      priceClass: PriceClass_200
+      protect: false
   thanksletter:webAcls:
     web:
       distributions:
@@ -185,6 +190,9 @@ config:
       ecsDeploy:
         repositories:
           - api
+        services:
+          api:
+            - dev
       maxSessionHours: 1
       protect: true
   thanksletter:services:
@@ -207,25 +215,49 @@ config:
           hosts:
             - www.thanksletter.com
           listenerPriority: 200
+    api:
+      repository: api
+      loadBalancer: public
+      subnetGroup: api
+      healthCheckPath: /api/health
+      cpu: 512
+      memory: 1024
+      logRetentionDays: 7
+      deploymentStrategy: blueGreen
+      bakeTimeMinutes: 5
+      secretVariables:
+        - ENCRYPTION_PASSWORD
+        - ENCRYPTION_SALT
+      environments:
+        dev:
+          desiredCount: 1
+          hosts:
+            - api-dev.thanksletter.com
+          listenerPriority: 300
   thanksletter:environments:
     dev:
       dns:
-        zoneName: thanksletter.com
-        loadBalancer: public
-        distribution: web-dev
-        records:
-          - dev.thanksletter.com
+        - zoneName: thanksletter.com
+          loadBalancer: public
+          distribution: web-dev
+          records:
+            - dev.thanksletter.com
+        - zoneName: thanksletter.com
+          loadBalancer: public
+          distribution: api-dev
+          records:
+            - api-dev.thanksletter.com
     prod:
       dns:
-        zoneName: thanksletter.com
-        loadBalancer: public
-        distribution: web-prod
-        records:
-          - www.thanksletter.com
-        redirects:
-          - thanksletter.com
+        - zoneName: thanksletter.com
+          loadBalancer: public
+          distribution: web-prod
+          records:
+            - www.thanksletter.com
+          redirects:
+            - thanksletter.com
   thanksletter:containerPorts:
-    secure: v1:eoo8J01hKp+hntCn:GWvw+hh6Vn4F65XgZnsxaQVpu23rPSbu0yIndV9czoFJmAMqBe/GHpAKCsIO9SCSjA==
+    secure: v1:GF7ek2QsPHlyP1Qw:Cg3b8k5hSJ7l39Pwp7+zNLvTPByiTeN03iJlDhDGb4atR5UmXjtBDlZuCWANG6UxAi2tNVP3uLSF3shKLjSmvXHFO+IZ
   thanksletter:databases:
     main:
       engineVersion: "8.4"
@@ -247,6 +279,8 @@ config:
         - error
         - slowquery
       logRetentionDays: 7
+      clients:
+        - api
       protect: true
   thanksletter:memories:
     main:
@@ -255,6 +289,8 @@ config:
       az: ap-northeast-2a
       volumeSize: 8
       logRetentionDays: 7
+      clients:
+        - api
       environments:
         - dev
         - prod
@@ -262,12 +298,7 @@ config:
   thanksletter:databaseSecrets:
     secure: v1:iwBR60J9ScYHAmIz:WHyg8cuJugvafZfE2Wh6GrP0vq4PtVI+H0OxKG0TBXSzLhBbCQrNLQL1USEHe4LoS4yn50CrT1ygXfQlLR53Sy53JDelYXJgLmDW5KoO0PyYsYMJ/qyCF0aXqgYus2hXUZq83RLa7J3wxEwwKskKw76IfCWKxqfn8MIiF8krFV7dWftNe6iepF2bCr+p
   thanksletter:distributionSecrets:
-    web-dev:
-      originVerifyToken:
-        secure: v1:ak0xnuVWGUD8/RCC:DEW87f8069T0mx7CYLD/Pq37vtDtFEJy1kNVunHE8J4LDfucL3eiHxzVYiyJnz1gIhzVJLovnLHo5lNvXziMsw==
-    web-prod:
-      originVerifyToken:
-        secure: v1:tpCyNIBVO+M/ung6:81buyadiKqG57cbseL9xJt8JPQv6+pgWdDJuPtEvCRZS4hTd9uzIp8m3OO56wd/1o+EwA1q+BqGel/ynebf4CQ==
+    secure: v1:YIsMw2NGaaa7Q5dZ:zTYU3F/bLyt815y7G/CcAAry4yFplAkiKv5vovJ5IDYw/Rklfggw//ZjzjyKrQcJoRgeE0XVDlVgP6Ejh1RrWqVRy/BT3oN3sLN37s/nIArZQ1Bu2QeK+myJYAPic+mYCqzyXiGJDQFAO9wZCR2S2ocZuen8AA1ZLjGZjc85+Z8f5HEgobqus5JsuissQzzMy1CJPFcO6eYlO4diRQKja3VzK50VbHUQKs21DrcFOJsthFOaDXtbpIFfsE41i7CG7wb4kxTjlgSKZGwoCy+LLD5v2w3pans7cHMKEL6y/UvwG5f5rQn6qaoH37rr+NFCUGCOX+XoJ3ewfB3GoUISJQ4KW79yeMsViE7oCsLuZk6RG5uuczxRiuMyyQ==
   thanksletter:memorySecrets:
     secure: v1:1+6T5w7v6/zOQGlA:Ktpr+JxZ6VIILBTJcZwBMdGwfNnv5dkv2oagZjfXueMZZ6kUbAQns3Fm5QrUVd4K86VuL2z8queAxZbQ22IbaG3YzeupPfoEFX41Dhz4336qwgfSMxFkyw/WTiVahhZmjjn2O0YcyhvZzUPwH8mCB1aymR5i0NqZWtOhwCgRB/oxeZjXEvDXWWhDGTQBTcJzh6FUX1Oyd3pE0c9XZRGd1R2faGedoCpst6l66OLw5YGEiF4dKmmPlGyBg2YONwFy16nvpTfNPXGswW78IVc4oAl+HmDN6g3LKuVx0h0vd8ZeGTxkvMCLSwq7ZWYIW3hk53IuxgE6/73jF357B/jvV9dqEUh2Vps6EYwyPHvTGUfZV4/npllD2sQxQOvG1Ko6AW0DbHbCE/aqA3Cb/ek0rYpaGAm3oNY4bOFvi29krAOw/XKRif/lK/N4Jdjx25Ouk7SGUSOWa957cM0Vg3Td7/YSjMV2YZ4PJZ+4fTTxgQHjYdiykVn4yAIfIU8A/djpfvSnzgxmEYaB3n37g1wTFRGPjhLye0F0t//P+XMe3k1GbqFJyxRMRy2qdFEFqKnwqxOeVWqtN3bjv1dp7gZsJp0oYKLOHbgaviEiJ4jsvCR3GMWAciUMkFcw4MReX9TYBCJKuL3ijp6yKEpdrL8G+y5YPyOF+co6TMx2vUPPJoLyN1VvV2ErAxXQW/RRDi5RYzuG/FcfxmYY4PysttH3PscT03E0tnco8U2oL7B2RLrydy0bxALJe/HgTQ41pNd+6Xmkub8yfxBNHDFCR+dMThhAHL3HAJgB36pi+WEL9FiB6/DLj4Au/1mjpOqTaUyUy++UilGHG85Ed1HVyRaBq8y2iGFE9ByXhmBDrTHcQ3muVoSnJt4oB9AZhpoD7tmUxIH8TY55yytUIAT3hdKack3azk5/IRTxwGDe9pYJ3ttb0yq/MBilmRXBVJBOUtt4iHTJc2S12Y8ecMYPdSTTX/zHY23ARUg6fDkOYm9WGRwoRHefANdX4D8fWCfmMcMkXUhjyZPqRTH3muDE1S+lIOVywqy2bIwbjTyhIheBUgLvusSNGxFbcHacGFdji8/6w7epG3rXhcwXU3+PpDdrbustab7tjv5R1sPB43WbhfBuo6hdiQj3xsljbJd2alfdKeTjeA8xzui9ogXtCG5FxPgoA+m5eJWpp7QxEv8b1pnDhtsy5hKJCQWyC3Jn/RVcn0cb7WGiFd3DT6th+oset+eZtxETl8Sf2/ZPoB6buskcuNweNk6kx7o4UMmrsakEzSY7T0QvAG31/InyeFkWKXbapS1RXtJb/P9knM4BbUfIg2x9h1XHnN3kN565i23UjTwubKT+JvYpEWxHoXe3t3CGnklJoTx7DuEtsszBPkUz+zLnJyxW4VC+4AwJCwbMKV1dLvJe7k/7irNMOg32nLyJ1Q4fS3T91EaLtFqnenLL6gCf9jDAoGjBLKPHbpVzhSyGBZ0yG6bg4N/X4EV4/qQthKgm2iJZfLQx98FW6gg2+Hg+Xai10OJ4Wr0r2wA8CK07+E1irOqXnpOlS0suHqFyf3iqlCkBQwhoe6Xs6Kn1gjE2Ry6hZT6D0MqnEwn/loQMP8XRK+79rVDIh+TvJXoKaTVuPj0d5ykGVgcF4KSBOpN3l6LzCmLFLJ/3SyleoUkqwxonS4+ibtnBQy6/JWrB8u6pMQ==
 encryptionsalt: v1:LYQQQIwtLUA=:v1:xNcqQciK/QR62BLc:68kDMeDEoaMJ7Nw4DlWon6IWDjlXOA==

@@ -15,7 +15,6 @@ const ARGS: MemoryServerArgs = {
   amiId: "ami-123",
   vpcId: "vpc-123",
   subnetId: "subnet-api-a",
-  clientSecurityGroupIds: { dev: ["sg-api-dev"], prod: ["sg-api-prod"] },
   settings: {
     swapMb: 1024,
     environments: {
@@ -173,6 +172,30 @@ describe("메모리 저장소 서버", () => {
       const policy: MemoryPolicyDocument = JSON.parse(await valueOf(server.policy.policy));
 
       assert.ok(policy.Statement.every((statement) => !statement.Action.includes("secretsmanager:DeleteSecret")));
+    });
+  });
+
+  describe("접속 허용", () => {
+    it("지정한 환경의 Redis 포트로만 클라이언트 요청을 허용한다.", async () => {
+      const server = new MemoryServer("memory-allow", ARGS);
+      const { ingress } = server.allowClient("prod", "api", "sg-api-prod");
+
+      const rule = await Promise.all([
+        valueOf(ingress.referencedSecurityGroupId),
+        valueOf(ingress.fromPort),
+        valueOf(ingress.toPort),
+      ]);
+
+      assert.deepEqual(rule, ["sg-api-prod", 16380, 16380]);
+    });
+
+    it("클라이언트에서 Redis로 나가는 요청을 허용한다.", async () => {
+      const server = new MemoryServer("memory-allow-egress", ARGS);
+      const { egress } = server.allowClient("dev", "api", "sg-api-dev");
+
+      const rule = await Promise.all([valueOf(egress.securityGroupId), valueOf(egress.fromPort), valueOf(egress.toPort)]);
+
+      assert.deepEqual(rule, ["sg-api-dev", 16379, 16379]);
     });
   });
 });
