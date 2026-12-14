@@ -5,6 +5,7 @@ import { ENVS, type Env, isEnv } from "../env";
 import type { EnvironmentsSpec } from "../environment";
 import type { LoadBalancersSpec } from "../load-balancer";
 import type { NetworkSpec } from "../network";
+import type { BucketsSpec } from "../storage";
 import { ConfigErrors, FieldReader, parseNamedSpecs, readLogRetentionDays, readNamedEntries } from "../validation";
 import {
   type ContainerPortsSpec,
@@ -59,6 +60,8 @@ const SERVICE_KEYS: readonly string[] = Object.values(SERVICE_KEY);
 
 const ENVIRONMENT_KEY = {
   desiredCount: "desiredCount",
+  buckets: "buckets",
+  bakeTimeMinutes: "bakeTimeMinutes",
   hosts: "hosts",
   listenerPriority: "listenerPriority",
 } as const satisfies { [K in keyof ServiceEnvironmentSpec]-?: K };
@@ -138,7 +141,11 @@ function parseSecretVariables(reader: FieldReader): string[] {
   return names;
 }
 
-function parseEnvironments(reader: FieldReader, entry: Record<string, unknown>): Map<Env, ServiceEnvironmentSpec> {
+function parseEnvironments(
+  reader: FieldReader,
+  entry: Record<string, unknown>,
+  bakeTimeMinutes: number,
+): Map<Env, ServiceEnvironmentSpec> {
   const path = reader.at(SERVICE_KEY.environments);
   const environments = new Map<Env, ServiceEnvironmentSpec>();
   for (const [name, value] of readNamedEntries(entry[SERVICE_KEY.environments], path, reader.errors)) {
@@ -154,13 +161,17 @@ function parseEnvironments(reader: FieldReader, entry: Record<string, unknown>):
       desiredCount: envReader.integer(ENVIRONMENT_KEY.desiredCount, DESIRED_COUNT),
       hosts: parseHosts(envReader),
       listenerPriority: requiredInteger(envReader, ENVIRONMENT_KEY.listenerPriority, LISTENER_PRIORITY),
+      buckets: envReader.stringList(ENVIRONMENT_KEY.buckets, 0),
+      bakeTimeMinutes: envReader.integer(ENVIRONMENT_KEY.bakeTimeMinutes, { ...BAKE_TIME_MINUTES, fallback: bakeTimeMinutes }),
     });
   }
   return environments;
 }
 
 export function parseServicesSpec(value: unknown, path = "services"): ServicesSpec {
-  return parseNamedSpecs(value, path, SERVICE_KEYS, ERROR_TITLE, (reader, entry) => ({
+  return parseNamedSpecs(value, path, SERVICE_KEYS, ERROR_TITLE, (reader, entry) => {
+    const bakeTimeMinutes = reader.integer(SERVICE_KEY.bakeTimeMinutes, BAKE_TIME_MINUTES);
+    return {
     repository: reader.string(SERVICE_KEY.repository),
     loadBalancer: reader.string(SERVICE_KEY.loadBalancer),
     subnetGroup: reader.string(SERVICE_KEY.subnetGroup),
@@ -168,11 +179,27 @@ export function parseServicesSpec(value: unknown, path = "services"): ServicesSp
     ...parseTaskSize(reader),
     logRetentionDays: readLogRetentionDays(reader, SERVICE_KEY.logRetentionDays),
     deploymentStrategy: parseDeploymentStrategy(reader),
-    bakeTimeMinutes: reader.integer(SERVICE_KEY.bakeTimeMinutes, BAKE_TIME_MINUTES),
+    bakeTimeMinutes,
     secretVariables: parseSecretVariables(reader),
-    environments: parseEnvironments(reader, entry),
+    environments: parseEnvironments(reader, entry, bakeTimeMinutes),
     protect: reader.boolean(SERVICE_KEY.protect, DEFAULT_PROTECT),
-  }));
+    };
+  });
+}
+
+export function validateServiceBuckets(specs: ServicesSpec, buckets: BucketsSpec, path = "services"): void {
+  const errors = new ConfigErrors();
+  for (const [name, spec] of Object.entries(specs)) {
+    for (const [env, environment] of spec.environments) {
+      const at = `${path}.${name}.${SERVICE_KEY.environments}.${env}.${ENVIRONMENT_KEY.buckets}`;
+      for (const bucket of environment.buckets) {
+        if (!(bucket in buckets)) {
+          errors.add(`${at}: ${bucket} 버킷이 없습니다.`);
+        }
+      }
+    }
+  }
+  errors.throwIfAny(ERROR_TITLE);
 }
 
 export interface ServiceReferences {

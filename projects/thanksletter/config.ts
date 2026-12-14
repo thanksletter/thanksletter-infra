@@ -33,6 +33,7 @@ import {
   validateGithubActionsRolesSpec,
   validateEnvironmentsSpec,
   validateLoadBalancersSpec,
+  validateServiceBuckets,
   validateServicesSpec,
   parseWebAclsSpec,
   validateWebAclsSpec,
@@ -58,6 +59,7 @@ export function loadThanksletterConfig() {
   const databases = parseDatabasesSpec(config.requireObject("databases"));
   validateDatabasesSpec(databases, { network, services });
   const buckets = parseBucketsSpec(config.requireObject("buckets"));
+  validateServiceBuckets(services, buckets);
   const memories = parseMemoriesSpec(config.requireObject("memories"));
   validateMemoriesSpec(memories, { network, services, buckets });
   const bastions = parseBastionsSpec(config.requireObject("bastions"));

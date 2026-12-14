@@ -260,6 +260,7 @@ const services = new Map(Object.entries(config.services).flatMap(([key, spec]) =
       containerPort: config.containerPorts.apply((ports) => requireContainerPort(ports, key, env)),
       originVerify: originVerify(env, spec.loadBalancer, environment.hosts),
       ...memoryClient(key, env),
+      bucketArns: environment.buckets.map((bucket) => requireBucket(bucket).arn),
     });
     return [envName(env, key), service] as const;
   });
@@ -293,6 +294,7 @@ function ecsDeployTargets(spec: EcsDeploySpec | null): EcsDeployTargets | null {
     repositoryArns: spec.repositories.map((key) => requireRepository(key).arn),
     serviceArns: targets.map((service) => service.serviceArn),
     executionRoleArns: targets.map((service) => service.executionRoleArn),
+    taskRoleArns: targets.map((service) => service.taskRoleArn),
   };
 }
 const bastions = new Map(

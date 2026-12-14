@@ -13,7 +13,7 @@ const ANY_IPV4 = "0.0.0.0/0";
 const IP_TARGET = "ip";
 const FORWARD_ACTION = "forward";
 const HEALTHY_STATUS = "200";
-const HEALTH_CHECK = { interval: 30, timeout: 5, healthyThreshold: 2, unhealthyThreshold: 3 };
+const HEALTH_CHECK = { interval: 20, timeout: 5, healthyThreshold: 2, unhealthyThreshold: 3 };
 const DEREGISTRATION_DELAY_SECONDS = 30;
 const HEALTH_CHECK_GRACE_PERIOD_SECONDS = 60;
 const DEPLOYMENT_PERCENT = { minimumHealthy: 100, maximum: 200 };
@@ -103,6 +103,25 @@ export function secretVariableValueFrom(secretArn: string, name: string): string
   return `${secretArn}:${name}::`;
 }
 
+export interface BucketAccessPolicyDocument {
+  Version: "2012-10-17";
+  Statement: { Effect: "Allow"; Action: string[]; Resource: string[] }[];
+}
+
+export function bucketAccessPolicyDocument(bucketArns: string[]): BucketAccessPolicyDocument {
+  return {
+    Version: "2012-10-17",
+    Statement: [
+      { Effect: "Allow", Action: ["s3:ListBucket"], Resource: bucketArns },
+      {
+        Effect: "Allow",
+        Action: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+        Resource: bucketArns.map((arn) => `${arn}/*`),
+      },
+    ],
+  };
+}
+
 export function logGroupName(serviceName: string): string {
   return `${LOG_GROUP_PREFIX}${serviceName}`;
 }
@@ -130,6 +149,7 @@ export interface FargateServiceArgs
   environmentVariables: pulumi.Input<Record<string, string>>;
   secretArnVariables: Record<string, pulumi.Input<string>>;
   redeployTriggers: Record<string, pulumi.Input<string>>;
+  bucketArns: pulumi.Input<string>[];
 }
 
 export class FargateService extends pulumi.ComponentResource {
@@ -140,6 +160,7 @@ export class FargateService extends pulumi.ComponentResource {
   readonly serviceArn: pulumi.Output<string>;
   readonly taskDefinitionFamily: pulumi.Output<string>;
   readonly executionRoleArn: pulumi.Output<string>;
+  readonly taskRoleArn: pulumi.Output<string>;
   readonly variablesSecretArn: pulumi.Output<string> | null;
   readonly targetGroupArns: pulumi.Output<string>[];
 
@@ -174,6 +195,28 @@ export class FargateService extends pulumi.ComponentResource {
       { role: executionRole.name, policyArn: EXECUTION_POLICY_ARN },
       child,
     );
+
+    const taskRole = new aws.iam.Role(
+      `${name}-task-role`,
+      {
+        assumeRolePolicy: JSON.stringify(executionRolePolicyDocument()),
+        tags: { Name: `${args.serviceName}-task` },
+      },
+      child,
+    );
+    const taskPolicies =
+      args.bucketArns.length === 0
+        ? []
+        : [
+            new aws.iam.RolePolicy(
+              `${name}-task-buckets`,
+              {
+                role: taskRole.name,
+                policy: pulumi.all(args.bucketArns).apply((arns) => JSON.stringify(bucketAccessPolicyDocument(arns))),
+              },
+              child,
+            ),
+          ];
 
     const variablesSecret =
       args.secretVariables.length === 0
@@ -286,10 +329,11 @@ export class FargateService extends pulumi.ComponentResource {
         memory: String(args.memory),
         runtimePlatform: { operatingSystemFamily: LINUX, cpuArchitecture: X86_64 },
         executionRoleArn: executionRole.arn,
+        taskRoleArn: taskRole.arn,
         containerDefinitions,
         tags: { Name: args.serviceName },
       },
-      { parent: this, dependsOn: [logGroup, ...secretPolicies] },
+      { parent: this, dependsOn: [logGroup, ...secretPolicies, ...taskPolicies] },
     );
 
     const blueGreen = args.deploymentStrategy === BLUE_GREEN;
@@ -426,6 +470,7 @@ export class FargateService extends pulumi.ComponentResource {
     this.serviceArn = service.arn;
     this.taskDefinitionFamily = taskDefinition.family;
     this.executionRoleArn = executionRole.arn;
+    this.taskRoleArn = taskRole.arn;
     this.variablesSecretArn = variablesSecret === null ? null : variablesSecret.arn;
     this.targetGroupArns = [targetGroup.arn, ...(standbyTargetGroup === null ? [] : [standbyTargetGroup.arn])];
     this.registerOutputs({
