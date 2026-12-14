@@ -32,7 +32,7 @@ config:
           - az: ap-northeast-2c
             cidr: 10.0.22.0/24
       - name: cache
-        egress: nat
+        egress: none
         subnets:
           - az: ap-northeast-2a
             cidr: 10.0.41.0/24
@@ -138,6 +138,10 @@ config:
         keep: 10
       protect: true
       retainOnDelete: true
+    artifacts:
+      versioning: false
+      protect: false
+      retainOnDelete: false
     dev-note-photos:
       versioning: false
       cors:
@@ -322,7 +326,7 @@ config:
       subnetGroup: cache
       az: ap-northeast-2a
       volumeSize: 8
-      logRetentionDays: 7
+      artifactBucket: artifacts
       clients:
         - api
       environments:

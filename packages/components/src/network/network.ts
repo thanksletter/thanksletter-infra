@@ -25,6 +25,7 @@ export class Network extends pulumi.ComponentResource {
   readonly subnetIds: Record<string, Record<string, pulumi.Output<string>>>;
   readonly natGatewayIds: pulumi.Output<string>[];
   private readonly subnetIdsByAz: Map<string, pulumi.Output<string>>;
+  private readonly routeTableIdsByGroup = new Map<string, pulumi.Output<string>[]>();
 
   constructor(name: string, args: NetworkArgs, opts?: pulumi.ComponentResourceOptions) {
     const spec = parseNetworkSpec(args, name);
@@ -79,6 +80,9 @@ export class Network extends pulumi.ComponentResource {
 
     for (const routeTable of plan.routeTables) {
       const table = createRouteTable(routeTable.name, { vpcId: vpc.id }, protectedChild);
+      for (const group of new Set(routeTable.subnets.map((subnet) => subnet.group.name))) {
+        this.routeTableIdsByGroup.set(group, [...(this.routeTableIdsByGroup.get(group) ?? []), table.id]);
+      }
       for (const subnet of routeTable.subnets) {
         associateRouteTable(
           subnet.associationName,
@@ -126,6 +130,14 @@ export class Network extends pulumi.ComponentResource {
       subnetIds: this.subnetIds,
       natGatewayIds: this.natGatewayIds,
     });
+  }
+
+  routeTableIdsIn(group: string): pulumi.Output<string>[] {
+    const ids = this.routeTableIdsByGroup.get(group);
+    if (ids === undefined) {
+      throw new Error(`${group} 서브넷 그룹의 라우팅 테이블이 없습니다.`);
+    }
+    return ids;
   }
 
   subnetIdIn(group: string, az: string): pulumi.Output<string> {

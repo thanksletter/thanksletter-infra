@@ -74,6 +74,14 @@ const buckets = new Map(
   ]),
 );
 
+function requireBucket(key: string): Bucket {
+  const bucket = buckets.get(key);
+  if (bucket === undefined) {
+    throw new Error(`${key} 버킷이 없습니다.`);
+  }
+  return bucket;
+}
+
 function requireLoadBalancer(key: string): LoadBalancer {
   const loadBalancer = loadBalancers.get(key);
   if (loadBalancer === undefined) {
@@ -193,6 +201,9 @@ const memories = new Map(
       amiId: memoryAmiId,
       vpcId: network.vpcId,
       subnetId: network.subnetIdIn(spec.subnetGroup, spec.az),
+      routeTableIds: network.routeTableIdsIn(spec.subnetGroup),
+      artifactBucketName: requireBucket(spec.artifactBucket).bucketName,
+      artifactBucketArn: requireBucket(spec.artifactBucket).arn,
       settings: config.memorySecrets.apply((secrets) => requireMemorySecret(secrets, key)),
     }),
   ]),

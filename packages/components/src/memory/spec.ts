@@ -16,7 +16,7 @@ export interface MemorySpec {
   subnetGroup: string;
   az: string;
   volumeSize: number;
-  logRetentionDays: number;
+  artifactBucket: string;
   clients: string[];
   environments: Env[];
   protect: boolean;

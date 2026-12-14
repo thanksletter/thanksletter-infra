@@ -6,10 +6,12 @@ import { memoryUserData } from "./user-data";
 
 const TCP_PROTOCOL = "tcp";
 const HTTPS_PORT = 443;
-const ANY_IPV4 = "0.0.0.0/0";
 const EC2_SERVICE = "ec2.amazonaws.com";
 const SSM_POLICY_ARN = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore";
-const LOG_GROUP_PREFIX = "/ec2/";
+const GATEWAY_ENDPOINT = "Gateway";
+const INTERFACE_ENDPOINT = "Interface";
+const AL2023_REPOSITORY_BUCKET_SUFFIX = "de612dc2";
+export const ARTIFACT_PREFIX = "redis";
 const VOLUME_TYPE = "gp3";
 const REQUIRED_TOKENS = "required";
 const ENABLED = "enabled";
@@ -48,7 +50,30 @@ export function instanceRoleTrustPolicyDocument(): InstanceRoleTrustPolicyDocume
   };
 }
 
-export function memoryPolicyDocument(secretArns: string[], logGroupArn: string): MemoryPolicyDocument {
+export interface S3EndpointPolicyDocument {
+  Version: "2012-10-17";
+  Statement: { Effect: "Allow"; Principal: "*"; Action: string[]; Resource: string[] }[];
+}
+
+export function al2023RepositoryBucketArn(region: string): string {
+  return `arn:aws:s3:::al2023-repos-${region}-${AL2023_REPOSITORY_BUCKET_SUFFIX}`;
+}
+
+export function s3EndpointPolicyDocument(region: string, artifactBucketArn: string): S3EndpointPolicyDocument {
+  return {
+    Version: "2012-10-17",
+    Statement: [
+      {
+        Effect: "Allow",
+        Principal: "*",
+        Action: ["s3:GetObject"],
+        Resource: [`${al2023RepositoryBucketArn(region)}/*`, `${artifactBucketArn}/${ARTIFACT_PREFIX}/*`],
+      },
+    ],
+  };
+}
+
+export function memoryPolicyDocument(secretArns: string[], artifactBucketArn: string): MemoryPolicyDocument {
   return {
     Version: "2012-10-17",
     Statement: [
@@ -62,17 +87,9 @@ export function memoryPolicyDocument(secretArns: string[], logGroupArn: string):
         Resource: secretArns,
       },
       { Effect: "Allow", Action: ["secretsmanager:GetRandomPassword"], Resource: ANY_RESOURCE },
-      {
-        Effect: "Allow",
-        Action: ["logs:CreateLogStream", "logs:PutLogEvents", "logs:DescribeLogStreams"],
-        Resource: [logGroupArn, `${logGroupArn}:*`],
-      },
+      { Effect: "Allow", Action: ["s3:GetObject"], Resource: [`${artifactBucketArn}/${ARTIFACT_PREFIX}/*`] },
     ],
   };
-}
-
-export function memoryLogGroupName(name: string): string {
-  return `${LOG_GROUP_PREFIX}${name}`;
 }
 
 export function requireMemoryInstance(settings: MemorySecretSpec, env: Env): MemoryInstanceSpec {
@@ -88,12 +105,15 @@ export interface MemoryClientRules {
   egress: aws.vpc.SecurityGroupEgressRule;
 }
 
-export interface MemoryServerArgs extends Omit<MemorySpec, "subnetGroup" | "az" | "clients"> {
+export interface MemoryServerArgs extends Omit<MemorySpec, "subnetGroup" | "az" | "clients" | "artifactBucket"> {
   name: string;
   region: string;
   amiId: pulumi.Input<string>;
   vpcId: pulumi.Input<string>;
   subnetId: pulumi.Input<string>;
+  routeTableIds: pulumi.Input<string>[];
+  artifactBucketName: pulumi.Input<string>;
+  artifactBucketArn: pulumi.Input<string>;
   settings: pulumi.Input<MemorySecretSpec>;
 }
 
@@ -103,6 +123,8 @@ export class MemoryServer extends pulumi.ComponentResource {
   readonly instance: aws.ec2.Instance;
   readonly role: aws.iam.Role;
   readonly policy: aws.iam.RolePolicy;
+  readonly s3Endpoint: aws.ec2.VpcEndpoint;
+  readonly secretsEndpoint: aws.ec2.VpcEndpoint;
   readonly secrets: Partial<Record<Env, aws.secretsmanager.Secret>>;
   readonly securityGroupId: pulumi.Output<string>;
   readonly endpoint: pulumi.Output<string>;
@@ -117,16 +139,6 @@ export class MemoryServer extends pulumi.ComponentResource {
     this.resourceName = name;
     this.settings = settings;
     const protectedChild = { parent: this, protect: args.protect };
-
-    const logGroup = new aws.cloudwatch.LogGroup(
-      `${name}-logs`,
-      {
-        name: memoryLogGroupName(args.name),
-        retentionInDays: args.logRetentionDays,
-        tags: { Name: args.name },
-      },
-      protectedChild,
-    );
 
     const secrets = args.environments.map(
       (env) =>
@@ -165,8 +177,8 @@ export class MemoryServer extends pulumi.ComponentResource {
       {
         role: this.role.name,
         policy: pulumi
-          .all([secretArns, logGroup.arn])
-          .apply(([arns, logGroupArn]) => JSON.stringify(memoryPolicyDocument(arns, logGroupArn))),
+          .all([secretArns, args.artifactBucketArn])
+          .apply(([arns, bucketArn]) => JSON.stringify(memoryPolicyDocument(arns, bucketArn))),
       },
       child,
     );
@@ -185,21 +197,85 @@ export class MemoryServer extends pulumi.ComponentResource {
       },
       child,
     );
+    this.s3Endpoint = new aws.ec2.VpcEndpoint(
+      `${name}-s3-endpoint`,
+      {
+        vpcId: args.vpcId,
+        serviceName: `com.amazonaws.${args.region}.s3`,
+        vpcEndpointType: GATEWAY_ENDPOINT,
+        routeTableIds: args.routeTableIds,
+        policy: pulumi
+          .output(args.artifactBucketArn)
+          .apply((bucketArn) => JSON.stringify(s3EndpointPolicyDocument(args.region, bucketArn))),
+        tags: { Name: `${args.name}-s3` },
+      },
+      child,
+    );
+    const endpointSecurityGroup = new aws.ec2.SecurityGroup(
+      `${name}-endpoint-sg`,
+      {
+        vpcId: args.vpcId,
+        description: `${args.name} secrets manager endpoint`,
+        tags: { Name: `${args.name}-endpoint-sg` },
+      },
+      child,
+    );
+    new aws.vpc.SecurityGroupIngressRule(
+      `${name}-endpoint-sg-in-memory`,
+      {
+        securityGroupId: endpointSecurityGroup.id,
+        referencedSecurityGroupId: securityGroup.id,
+        ipProtocol: TCP_PROTOCOL,
+        fromPort: HTTPS_PORT,
+        toPort: HTTPS_PORT,
+      },
+      child,
+    );
+    this.secretsEndpoint = new aws.ec2.VpcEndpoint(
+      `${name}-secrets-endpoint`,
+      {
+        vpcId: args.vpcId,
+        serviceName: `com.amazonaws.${args.region}.secretsmanager`,
+        vpcEndpointType: INTERFACE_ENDPOINT,
+        subnetIds: [args.subnetId],
+        securityGroupIds: [endpointSecurityGroup.id],
+        privateDnsEnabled: false,
+        tags: { Name: `${args.name}-secretsmanager` },
+      },
+      child,
+    );
     new aws.vpc.SecurityGroupEgressRule(
-      `${name}-sg-out-https`,
+      `${name}-sg-out-s3`,
       {
         securityGroupId: securityGroup.id,
         ipProtocol: TCP_PROTOCOL,
         fromPort: HTTPS_PORT,
         toPort: HTTPS_PORT,
-        cidrIpv4: ANY_IPV4,
+        prefixListId: this.s3Endpoint.prefixListId,
       },
       child,
     );
-    const userData = pulumi.all([secretArns, settings]).apply(([arns, value]) =>
+    new aws.vpc.SecurityGroupEgressRule(
+      `${name}-sg-out-secrets`,
+      {
+        securityGroupId: securityGroup.id,
+        ipProtocol: TCP_PROTOCOL,
+        fromPort: HTTPS_PORT,
+        toPort: HTTPS_PORT,
+        referencedSecurityGroupId: endpointSecurityGroup.id,
+      },
+      child,
+    );
+    const secretsEndpointUrl = this.secretsEndpoint.dnsEntries.apply(
+      (entries) => `https://${entries[0].dnsName}`,
+    );
+    const userData = pulumi
+      .all([secretArns, settings, args.artifactBucketName, secretsEndpointUrl])
+      .apply(([arns, value, bucketName, endpointUrl]) =>
       memoryUserData({
         region: args.region,
-        logGroupName: memoryLogGroupName(args.name),
+        artifactBucket: bucketName,
+        secretsEndpointUrl: endpointUrl,
         swapMb: value.swapMb,
         instances: args.environments.map((env, index) => ({
           ...requireMemoryInstance(value, env),
@@ -243,7 +319,7 @@ export class MemoryServer extends pulumi.ComponentResource {
         parent: this,
         protect: args.protect,
         ignoreChanges: IGNORED_INSTANCE_CHANGES,
-        dependsOn: [ssmAttachment, this.policy, logGroup],
+        dependsOn: [ssmAttachment, this.policy, this.s3Endpoint, this.secretsEndpoint],
       },
     );
 
