@@ -82,9 +82,9 @@ export function bootScript(args: MemoryUserDataArgs): string {
     writeFile(`${APP_DIR}/sync-acl.sh`, readFileSync(ACL_SYNC_SCRIPT_PATH, "utf8")),
     writeFile(`${APP_DIR}/setup.sh`, readFileSync(SETUP_SCRIPT_PATH, "utf8")),
     ...args.instances.flatMap((instance) => [
-      `install -d -m 0700 "${ENVS_DIR}/${instance.env}"`,
+      `install -d -m 0700 "${ENVS_DIR}/${instance.env}/config"`,
       writeFile(`${ENVS_DIR}/${instance.env}/redis.env`, redisEnv(instance)),
-      writeFile(`${ENVS_DIR}/${instance.env}/redis.conf`, redisConfig(instance)),
+      writeFile(`${ENVS_DIR}/${instance.env}/config/redis.conf`, redisConfig(instance)),
     ]),
     `bash "${APP_DIR}/setup.sh"`,
     "",
