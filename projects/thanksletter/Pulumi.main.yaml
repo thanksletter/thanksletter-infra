@@ -31,6 +31,13 @@ config:
             cidr: 10.0.21.0/24
           - az: ap-northeast-2c
             cidr: 10.0.22.0/24
+      - name: cache
+        egress: nat
+        subnets:
+          - az: ap-northeast-2a
+            cidr: 10.0.41.0/24
+          - az: ap-northeast-2c
+            cidr: 10.0.42.0/24
       - name: db
         egress: none
         subnets:
@@ -312,7 +319,7 @@ config:
   thanksletter:memories:
     main:
       instanceType: t4g.micro
-      subnetGroup: api
+      subnetGroup: cache
       az: ap-northeast-2a
       volumeSize: 8
       logRetentionDays: 7
