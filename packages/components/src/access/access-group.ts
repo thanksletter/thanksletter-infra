@@ -126,7 +126,7 @@ export class AccessGroup extends pulumi.ComponentResource {
       {
         instanceArn: args.instanceArn,
         name: args.name,
-        description: `${args.name} bastion 접속`,
+        description: `${args.name} bastion access`,
         sessionDuration: sessionDuration(args.sessionHours),
         tags: { Name: args.name },
       },
