@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import { before, describe, it } from "node:test";
 import { type ResourceRecorder, recordPulumiMocks, valueOf } from "../pulumi-mocks";
 import {
+  AccessAttributes,
   AccessGroup,
   type AccessGroupArgs,
   type BastionAccessPolicyDocument,
   bastionAccessPolicyDocument,
+  databaseUserArn,
 } from "./access-group";
 import { AccessUser } from "./access-user";
 
@@ -14,7 +16,13 @@ const MEMBERSHIP_TYPE = "aws:identitystore/groupMembership:GroupMembership";
 const BASTION_ARN = "arn:aws:ec2:ap-northeast-2:111111111111:instance/i-bastion";
 const SECRET_ARN = "arn:aws:secretsmanager:ap-northeast-2:111111111111:secret:redis-dev-password";
 const PARAMETER_ARN = "arn:aws:ssm:ap-northeast-2:111111111111:parameter/redis/dev/connection";
-const TARGETS = { instanceArns: [BASTION_ARN], secretArns: [SECRET_ARN], parameterArns: [PARAMETER_ARN] };
+const DATABASE_USER_ARN = "arn:aws:rds-db:ap-northeast-2:111111111111:dbuser:db-ABC/${aws:PrincipalTag/userName}";
+const TARGETS = {
+  instanceArns: [BASTION_ARN],
+  secretArns: [SECRET_ARN],
+  parameterArns: [PARAMETER_ARN],
+  databaseUserArns: [DATABASE_USER_ARN],
+};
 
 const ARGS: AccessGroupArgs = {
   name: "thanksletter-db-access",
@@ -25,6 +33,7 @@ const ARGS: AccessGroupArgs = {
   bastionInstanceArns: [BASTION_ARN],
   secretArns: [SECRET_ARN],
   parameterArns: [PARAMETER_ARN],
+  databaseResourceIds: ["db-ABC"],
   sessionHours: 8,
 };
 
@@ -143,9 +152,16 @@ describe("접근 그룹", () => {
         instanceArns: [BASTION_ARN],
         secretArns: [],
         parameterArns: [],
+        databaseUserArns: [],
       }).Statement.flatMap((statement) => statement.Action);
 
       assert.ok(!actions.includes("secretsmanager:GetSecretValue") && !actions.includes("ssm:GetParameter"));
+    });
+
+    it("MySQL에는 로그인한 사용자 이름과 같은 계정으로만 접속한다.", () => {
+      const statement = statementWith(document, "rds-db:connect");
+
+      assert.deepEqual(statement.Resource, [DATABASE_USER_ARN]);
     });
 
     it("그 밖에는 인스턴스와 데이터베이스 조회만 허용한다.", () => {
@@ -187,6 +203,28 @@ describe("접근 사용자", () => {
         { groupId: "group-1", memberId: "user-groups-user-id" },
         { groupId: "group-2", memberId: "user-groups-user-id" },
       ],
+    );
+  });
+});
+
+describe("접근 속성", () => {
+  it("Identity Center 사용자 이름을 userName 세션 태그로 전달한다.", async () => {
+    const attributes = new AccessAttributes("attributes", { instanceArn: "arn:aws:sso:::instance/ssoins-123" });
+
+    const values = await valueOf(attributes.attributes.attributes);
+
+    assert.deepEqual(
+      values.map(({ key, values: sources }) => ({ key, sources: sources.flatMap((value) => value.sources) })),
+      [{ key: "userName", sources: ["${path:userName}"] }],
+    );
+  });
+});
+
+describe("MySQL 사용자 ARN", () => {
+  it("세션 태그의 사용자 이름을 MySQL 계정 이름으로 사용한다.", () => {
+    assert.equal(
+      databaseUserArn("ap-northeast-2", "111111111111", "db-ABC"),
+      DATABASE_USER_ARN,
     );
   });
 });
