@@ -73,6 +73,14 @@ describe("접근 그룹", () => {
       assert.equal(duration, "PT8H");
     });
 
+    it("설명은 Identity Center가 허용하는 ASCII 문자만 사용한다.", async () => {
+      const group = new AccessGroup("access-description", ARGS);
+
+      const description = await valueOf(group.permissionSet.description);
+
+      assert.match(description ?? "", /^[\x20-\x7E]+$/);
+    });
+
     it("그룹에 계정 접근 권한을 부여한다.", async () => {
       const group = new AccessGroup("access-assignment", ARGS);
       await valueOf(group.assignment.id);
