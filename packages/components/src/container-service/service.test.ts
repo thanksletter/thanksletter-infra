@@ -471,6 +471,23 @@ describe("Fargate 서비스", () => {
       assert.deepEqual(names, ["blue-green-target-groups-tg", "blue-green-target-groups-tg2"]);
     });
 
+    it("대기용 대상 그룹 이름은 서비스 이름으로 고정한다.", async () => {
+      const recorder = await recordPulumiMocks();
+      new FargateService("blue-green-target-group-name", BLUE_GREEN_ARGS);
+      await recorder.settle();
+
+      const [, standby] = recorder.inputsOf(RESOURCE_TYPE.targetGroup);
+
+      assert.equal(standby.name, "thanksletter-dev-web-tg2");
+    });
+
+    it("서비스 이름이 길어 대상 그룹 이름 제한을 넘으면 오류가 발생한다.", () => {
+      assert.throws(
+        () => new FargateService("blue-green-long-name", { ...BLUE_GREEN_ARGS, serviceName: "thanksletter-production-api-x" }),
+        /대상 그룹 이름 제한\(32자\)을 넘습니다/,
+      );
+    });
+
     it("리스너 규칙은 운영 대상 그룹에만 트래픽을 보낸다.", async () => {
       const created = await createService("blue-green-rule", BLUE_GREEN_ARGS);
 

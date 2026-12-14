@@ -28,6 +28,7 @@ const IGNORED_BLUE_GREEN_SERVICE_CHANGES = ["taskDefinition", "loadBalancers"];
 const IGNORED_BLUE_GREEN_RULE_CHANGES = ["actions"];
 const BLUE_GREEN = "blueGreen";
 const BLUE_GREEN_STRATEGY = "BLUE_GREEN";
+const TARGET_GROUP_NAME_LIMIT = 32;
 const PRODUCTION_WEIGHT = 100;
 const STANDBY_WEIGHT = 0;
 const ECS_SERVICE = "ecs.amazonaws.com";
@@ -142,6 +143,9 @@ export class FargateService extends pulumi.ComponentResource {
   readonly targetGroupArns: pulumi.Output<string>[];
 
   constructor(name: string, args: FargateServiceArgs, opts?: pulumi.ComponentResourceOptions) {
+    if (args.deploymentStrategy === BLUE_GREEN && `${args.serviceName}-tg2`.length > TARGET_GROUP_NAME_LIMIT) {
+      throw new Error(`${args.serviceName} 서비스 이름이 길어 대상 그룹 이름 제한(${TARGET_GROUP_NAME_LIMIT}자)을 넘습니다.`);
+    }
     super(FargateService.TYPE, name, {}, opts);
     const child = { parent: this };
     const protectedChild = { parent: this, protect: args.protect };
@@ -311,7 +315,7 @@ export class FargateService extends pulumi.ComponentResource {
     const standbyTargetGroup = blueGreen
       ? new aws.lb.TargetGroup(
           `${name}-tg2`,
-          { ...targetGroupArgs, tags: { Name: `${args.serviceName}-tg-standby` } },
+          { ...targetGroupArgs, name: `${args.serviceName}-tg2`, tags: { Name: `${args.serviceName}-tg2` } },
           child,
         )
       : null;
