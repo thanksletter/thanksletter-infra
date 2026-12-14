@@ -1,6 +1,8 @@
 import * as pulumi from "@pulumi/pulumi";
 import {
   type BucketsSpec,
+  type MemorySecretsSpec,
+  type MemoriesSpec,
   type CertificateSpec,
   type ContainerPortsSpec,
   type DatabaseSecretsSpec,
@@ -14,6 +16,8 @@ import {
   type RepositoriesSpec,
   type ServicesSpec,
   parseBucketsSpec,
+  parseMemorySecretsSpec,
+  parseMemoriesSpec,
   parseCertificateSpec,
   parseContainerPortsSpec,
   parseDatabaseSecretsSpec,
@@ -26,6 +30,8 @@ import {
   parseNetworkSpec,
   parseRepositoriesSpec,
   parseServicesSpec,
+  validateMemorySecretsSpec,
+  validateMemoriesSpec,
   validateContainerPortsSpec,
   validateDatabaseSecretsSpec,
   validateDatabasesSpec,
@@ -52,6 +58,8 @@ export interface ThanksletterConfig {
   containerPorts: pulumi.Output<ContainerPortsSpec>;
   databases: DatabasesSpec;
   databaseSecrets: pulumi.Output<DatabaseSecretsSpec>;
+  memories: MemoriesSpec;
+  memorySecrets: pulumi.Output<MemorySecretsSpec>;
   distributions: DistributionsSpec;
   distributionSecrets: pulumi.Output<DistributionSecretsSpec>;
   webAcls: WebAclsSpec;
@@ -76,6 +84,8 @@ export function loadThanksletterConfig(): ThanksletterConfig {
   validateGithubActionsRolesSpec(githubActionsRoles, { repositories, services });
   const databases = parseDatabasesSpec(config.requireObject("databases"));
   validateDatabasesSpec(databases, { network, services });
+  const memories = parseMemoriesSpec(config.requireObject("memories"));
+  validateMemoriesSpec(memories, { network, services });
   return {
     network,
     certificate,
@@ -95,6 +105,12 @@ export function loadThanksletterConfig(): ThanksletterConfig {
       const databaseSecrets = parseDatabaseSecretsSpec(value);
       validateDatabaseSecretsSpec(databaseSecrets, databases);
       return databaseSecrets;
+    }),
+    memories,
+    memorySecrets: config.requireSecretObject<unknown>("memorySecrets").apply((value) => {
+      const memorySecrets = parseMemorySecretsSpec(value);
+      validateMemorySecretsSpec(memorySecrets, memories);
+      return memorySecrets;
     }),
     distributions,
     distributionSecrets: config.requireSecretObject<unknown>("distributionSecrets").apply((value) => {

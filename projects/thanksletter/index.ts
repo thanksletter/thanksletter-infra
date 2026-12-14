@@ -3,6 +3,8 @@ import * as pulumi from "@pulumi/pulumi";
 import {
   AliasRecords,
   Bucket,
+  MemoryServer,
+  type MemorySecretsSpec,
   Certificate,
   Cluster,
   Distribution,
@@ -239,6 +241,35 @@ const databases = new Map(
   }),
 );
 
+const MEMORY_AMI_PARAMETER = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64";
+
+function requireMemorySecret(secrets: MemorySecretsSpec, key: string): MemorySecretsSpec[string] {
+  const secret = secrets[key];
+  if (secret === undefined) {
+    throw new Error(`${key} 메모리 저장소의 비밀 설정이 없습니다.`);
+  }
+  return secret;
+}
+
+const memoryAmiId = aws.ssm.getParameterOutput({ name: MEMORY_AMI_PARAMETER }).value;
+const memories = new Map(
+  Object.entries(config.memories).map(([key, spec]) => [
+    key,
+    new MemoryServer(resourceName(`redis-${key}`), {
+      ...spec,
+      name: resourceName(`redis-${key}`),
+      region,
+      amiId: memoryAmiId,
+      vpcId: network.vpcId,
+      subnetId: network.subnetIds[spec.subnetGroup][spec.az],
+      clientSecurityGroupIds: spec.clients.flatMap((client) =>
+        [...config.services[client].environments.keys()].map((env) => requireService(client, env).securityGroupId),
+      ),
+      settings: config.memorySecrets.apply((secrets) => requireMemorySecret(secrets, key)),
+    }),
+  ]),
+);
+
 const githubOidcProvider = new GithubOidcProvider(resourceName("github-oidc"), {
   protect: Object.values(config.githubActionsRoles).some((spec) => spec.protect),
 });
@@ -306,4 +337,10 @@ export const databaseSecretArns = pulumi.secret(
 );
 export const serviceTaskFamilies = Object.fromEntries(
   [...services].map(([name, service]) => [name, service.taskDefinitionFamily]),
+);
+export const memoryEndpoints = pulumi.secret(
+  Object.fromEntries([...memories].map(([key, memory]) => [key, memory.endpoint])),
+);
+export const memorySecretArns = pulumi.secret(
+  Object.fromEntries([...memories].map(([key, memory]) => [key, memory.secretArn])),
 );

@@ -248,6 +248,14 @@ config:
         - slowquery
       logRetentionDays: 7
       protect: true
+  thanksletter:memories:
+    main:
+      instanceType: t4g.nano
+      subnetGroup: api
+      az: ap-northeast-2a
+      volumeSize: 8
+      logRetentionDays: 7
+      protect: true
   thanksletter:databaseSecrets:
     secure: v1:iwBR60J9ScYHAmIz:WHyg8cuJugvafZfE2Wh6GrP0vq4PtVI+H0OxKG0TBXSzLhBbCQrNLQL1USEHe4LoS4yn50CrT1ygXfQlLR53Sy53JDelYXJgLmDW5KoO0PyYsYMJ/qyCF0aXqgYus2hXUZq83RLa7J3wxEwwKskKw76IfCWKxqfn8MIiF8krFV7dWftNe6iepF2bCr+p
   thanksletter:distributionSecrets:
@@ -257,4 +265,6 @@ config:
     web-prod:
       originVerifyToken:
         secure: v1:tpCyNIBVO+M/ung6:81buyadiKqG57cbseL9xJt8JPQv6+pgWdDJuPtEvCRZS4hTd9uzIp8m3OO56wd/1o+EwA1q+BqGel/ynebf4CQ==
+  thanksletter:memorySecrets:
+    secure: v1:sbajL0roMlUWRUOh:4KyfqgSye5T+yoMJybsgLEUXxKZRXQlz5FArvrmiZPNxjbrtHsYtBU9O0X+qJXAhLgp1A/YHC4VrKtRQdLh3a7ixFDihR8lGUhYMMVtLsABgzPzgF8rQJNBL3/At+J5B9XkOuZPFT8DoAr5fsDC87Z8qjL8jlwo9Nzc+DtZT0Z6GHiqbJ3MbrPEl6eiXmEWqPyI4kW887SqB4Y5qZn5W7QS/0bM6We+SZdEuP0wtFh2rQzYN+UIFfv/gau2tPe8Hc9m0WWuTmTKidvY8J9pEukAqjYy/hPeA/3XVcms6xs840qdyambYiANxpiRAgMXpTSvDjRjln/wy5CiN+y6pPipdqxFrYSLnTZTaIUfoAHr+Mvc/tM5ivPwOwJd6vp9uv6lGABbjWQeohDlnJtdywxRtbQWYs25WML7WGYqSRDEom8UBf9eNXiQB+2JRB9VA3yWndtgnCBz09ey2YPWhjjCtymyf7yQSMJ3sRWzqUGocNSAEorQHRb0iKfyjy4JLzztuozZhdHXOWDHI0z92zk0RxAWY3facH0gLIfjSj+DUIgFTL3yBbZZat47YM4isbiJnJ+Ia4Iu4s6Ww60oSVQNsIWwA1tjphqX1jeBWlO2sKQ7UiVYAS2roySvtsq+wo7IisAB+6F6JSIRXOeTxJpgQPZTAXlqaOUTjubrWVm7nEIhkoyqp5JNtOyq8SD9lQl5JaOxlRGVt48VB34fehnLcIXsvB2bHkUZOGpVS8vQQwYWjQ6qkDN2hLwvvWSehm5kTmJ9iJhEPuwrxlLVbvuP7Ra6rLF+W5UkT6IxTYNAxBJxvQNs0IJFnDebdGPUy/iUi7T7s9BOyaorKj6E=
 encryptionsalt: v1:LYQQQIwtLUA=:v1:xNcqQciK/QR62BLc:68kDMeDEoaMJ7Nw4DlWon6IWDjlXOA==
