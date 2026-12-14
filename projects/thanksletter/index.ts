@@ -212,6 +212,7 @@ const memories = new Map(
 interface MemoryClient {
   environmentVariables: pulumi.Input<Record<string, string>>;
   secretArnVariables: Record<string, pulumi.Input<string>>;
+  redeployTriggers: Record<string, pulumi.Input<string>>;
 }
 
 function memoryClient(service: string, env: Env): MemoryClient {
@@ -220,8 +221,9 @@ function memoryClient(service: string, env: Env): MemoryClient {
   );
   const memory = found === undefined ? undefined : memories.get(found[0]);
   const secretArn = memory?.secretArns[env];
-  if (memory === undefined || secretArn === undefined) {
-    return { environmentVariables: {}, secretArnVariables: {} };
+  const secretVersionId = memory?.secretVersionIds[env];
+  if (memory === undefined || secretArn === undefined || secretVersionId === undefined) {
+    return { environmentVariables: {}, secretArnVariables: {}, redeployTriggers: {} };
   }
   return {
     environmentVariables: pulumi.all({
@@ -229,6 +231,7 @@ function memoryClient(service: string, env: Env): MemoryClient {
       REDIS_PORT: memory.port(env).apply(String),
     }),
     secretArnVariables: { REDIS_PASSWORD: secretArn },
+    redeployTriggers: { REDIS_PASSWORD: secretVersionId },
   };
 }
 
