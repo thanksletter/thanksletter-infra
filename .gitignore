@@ -70,6 +70,9 @@ id_rsa*
 id_ed25519*
 *.ovpn
 
+### Redis Artifacts ###
+.redis-artifacts/
+
 ### Database Dumps ###
 *.sql
 *.sql.gz

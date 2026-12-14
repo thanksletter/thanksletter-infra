@@ -5,6 +5,7 @@ import type { Env } from "../env";
 export const FILES_DIR = join(__dirname, "files");
 export const SETUP_SCRIPT_PATH = join(FILES_DIR, "setup.sh");
 export const COMPOSE_FILE_PATH = join(FILES_DIR, "compose.yaml");
+export const ARTIFACTS_FILE_PATH = join(FILES_DIR, "artifact-versions.sh");
 export const APP_DIR = "/opt/thanksletter-redis";
 export const ENVS_DIR = `${APP_DIR}/envs`;
 
@@ -25,7 +26,8 @@ export interface RedisInstanceArgs extends RedisConfigArgs {
 
 export interface MemoryUserDataArgs {
   region: string;
-  logGroupName: string;
+  artifactBucket: string;
+  secretsEndpointUrl: string;
   swapMb: number;
   instances: RedisInstanceArgs[];
 }
@@ -40,9 +42,13 @@ export function redisConfig(args: RedisConfigArgs): string {
 }
 
 export function settingsEnv(args: MemoryUserDataArgs): string {
-  return [`AWS_REGION=${args.region}`, `LOG_GROUP_NAME=${args.logGroupName}`, `SWAP_MB=${args.swapMb}`, ""].join(
-    "\n",
-  );
+  return [
+    `AWS_REGION=${args.region}`,
+    `ARTIFACT_BUCKET=${args.artifactBucket}`,
+    `SECRETS_ENDPOINT_URL=${args.secretsEndpointUrl}`,
+    `SWAP_MB=${args.swapMb}`,
+    "",
+  ].join("\n");
 }
 
 export function redisEnv(args: RedisInstanceArgs): string {
@@ -68,6 +74,7 @@ export function bootScript(args: MemoryUserDataArgs): string {
     `rm -rf "${ENVS_DIR}"`,
     `install -d -m 0700 "${APP_DIR}"`,
     writeFile(`${APP_DIR}/settings.env`, settingsEnv(args)),
+    writeFile(`${APP_DIR}/artifact-versions.sh`, readFileSync(ARTIFACTS_FILE_PATH, "utf8")),
     writeFile(`${APP_DIR}/compose.yaml`, readFileSync(COMPOSE_FILE_PATH, "utf8")),
     writeFile(`${APP_DIR}/setup.sh`, readFileSync(SETUP_SCRIPT_PATH, "utf8")),
     ...args.instances.flatMap((instance) => [

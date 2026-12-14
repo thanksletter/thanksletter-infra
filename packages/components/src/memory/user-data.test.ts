@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
   bootScript,
+  ARTIFACTS_FILE_PATH,
   COMPOSE_FILE_PATH,
   memoryUserData,
   type MemoryUserDataArgs,
@@ -29,7 +30,8 @@ const PROD: RedisInstanceArgs = { ...DEV, env: "prod", port: 16380 };
 
 const ARGS: MemoryUserDataArgs = {
   region: "ap-northeast-2",
-  logGroupName: "/ec2/thanksletter-redis-main",
+  artifactBucket: "thanksletter-artifacts",
+  secretsEndpointUrl: "https://vpce-123.secretsmanager.ap-northeast-2.vpce.amazonaws.com",
   swapMb: 1024,
   instances: [DEV, PROD],
 };
@@ -67,10 +69,16 @@ describe("공통 설정 값 파일", () => {
     assert.match(env, /^SWAP_MB=1024$/m);
   });
 
-  it("로그 그룹을 전달한다.", () => {
+  it("배포 파일 버킷을 전달한다.", () => {
     const env = settingsEnv(ARGS);
 
-    assert.match(env, /^LOG_GROUP_NAME=\/ec2\/thanksletter-redis-main$/m);
+    assert.match(env, /^ARTIFACT_BUCKET=thanksletter-artifacts$/m);
+  });
+
+  it("Secrets Manager 엔드포인트 주소를 전달한다.", () => {
+    const env = settingsEnv(ARGS);
+
+    assert.match(env, /^SECRETS_ENDPOINT_URL=https:\/\/vpce-123\.secretsmanager\./m);
   });
 });
 
@@ -125,16 +133,31 @@ describe("Docker Compose 파일", () => {
     );
   });
 
-  it("다이제스트로 고정한 Redis 이미지를 사용한다.", () => {
+  it("미리 불러온 Redis 이미지만 사용하고 외부에서 받지 않는다.", () => {
     const compose = readFileSync(COMPOSE_FILE_PATH, "utf8");
 
-    assert.match(compose, /image: public\.ecr\.aws\/docker\/library\/redis:[0-9.]+-alpine@sha256:[0-9a-f]{64}/);
+    assert.match(compose, /image: \$\{REDIS_IMAGE\}\n {4}pull_policy: never/);
   });
 
-  it("로그를 CloudWatch로 전송한다.", () => {
+  it("로그는 서버에 크기를 제한해 저장한다.", () => {
     const compose = readFileSync(COMPOSE_FILE_PATH, "utf8");
 
-    assert.match(compose, /driver: awslogs/);
+    assert.match(compose, /driver: json-file\n {6}options:\n {8}max-size: 10m/);
+  });
+});
+
+describe("배포 파일 버전", () => {
+  it("Redis 이미지를 다이제스트와 이미지 ID로 고정한다.", () => {
+    const versions = readFileSync(ARTIFACTS_FILE_PATH, "utf8");
+
+    assert.match(versions, /^REDIS_IMAGE_DIGEST=sha256:[0-9a-f]{64}$/m);
+    assert.match(versions, /^REDIS_IMAGE_ID=sha256:[0-9a-f]{64}$/m);
+  });
+
+  it("Docker Compose 바이너리를 체크섬으로 고정한다.", () => {
+    const versions = readFileSync(ARTIFACTS_FILE_PATH, "utf8");
+
+    assert.match(versions, /^COMPOSE_SHA256=[0-9a-f]{64}$/m);
   });
 });
 
@@ -155,6 +178,24 @@ describe("설정 스크립트", () => {
     const script = readFileSync(SETUP_SCRIPT_PATH, "utf8");
 
     assert.match(script, /echo "\$COMPOSE_SHA256 {2}\$download" \| sha256sum -c --status\n {2}install /);
+  });
+
+  it("배포 파일은 S3 버킷에서만 받는다.", () => {
+    const script = readFileSync(SETUP_SCRIPT_PATH, "utf8");
+
+    assert.doesNotMatch(script, /curl|https:\/\/github\.com|docker pull/);
+  });
+
+  it("불러온 Redis 이미지의 ID가 다르면 중단한다.", () => {
+    const script = readFileSync(SETUP_SCRIPT_PATH, "utf8");
+
+    assert.match(script, /\[\[ "\$\(docker image inspect --format '\{\{\.Id\}\}' "\$REDIS_IMAGE"\)" == "\$REDIS_IMAGE_ID" \]\]\n\}/);
+  });
+
+  it("Secrets Manager는 VPC 엔드포인트로만 호출한다.", () => {
+    const script = readFileSync(SETUP_SCRIPT_PATH, "utf8");
+
+    assert.doesNotMatch(script, /aws secretsmanager (?!--endpoint-url)/);
   });
 
   it("환경마다 설정 값을 따로 읽어 실행한다.", () => {
@@ -212,6 +253,7 @@ describe("부팅 스크립트", () => {
 
     assert.deepEqual(files, [
       settingsEnv(ARGS),
+      readFileSync(ARTIFACTS_FILE_PATH, "utf8"),
       readFileSync(COMPOSE_FILE_PATH, "utf8"),
       readFileSync(SETUP_SCRIPT_PATH, "utf8"),
       redisEnv(DEV),

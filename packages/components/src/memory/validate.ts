@@ -1,7 +1,8 @@
 import type { ServicesSpec } from "../container-service";
 import { ENVS, type Env, isEnv } from "../env";
 import type { NetworkSpec } from "../network";
-import { ConfigErrors, FieldReader, isFields, parseNamedSpecs, readLogRetentionDays } from "../validation";
+import type { BucketsSpec } from "../storage";
+import { ConfigErrors, FieldReader, isFields, parseNamedSpecs } from "../validation";
 import {
   MAX_MEMORY_POLICIES,
   type MemoriesSpec,
@@ -24,7 +25,7 @@ const SWAP_MB = { min: 0, max: 8192, fallback: 0 };
 const MEMORY_PORT = { min: 1024, max: 65535, fallback: 1024 };
 const OPTIONAL_LIST = 0;
 const MIN_ENVIRONMENTS = 1;
-const OUTBOUND_EGRESS = "nat";
+const ISOLATED_EGRESS = "none";
 const FORK_MEMORY_RATIO = 2;
 const DEFAULT_PROTECT = false;
 const MAX_MEMORY_NAME = "maxmemory";
@@ -36,7 +37,7 @@ const MEMORY_KEY = {
   subnetGroup: "subnetGroup",
   az: "az",
   volumeSize: "volumeSize",
-  logRetentionDays: "logRetentionDays",
+  artifactBucket: "artifactBucket",
   clients: "clients",
   environments: "environments",
   protect: "protect",
@@ -84,7 +85,7 @@ export function parseMemoriesSpec(value: unknown, path = "memories"): MemoriesSp
     subnetGroup: reader.string(MEMORY_KEY.subnetGroup),
     az: reader.string(MEMORY_KEY.az),
     volumeSize: reader.integer(MEMORY_KEY.volumeSize, VOLUME_SIZE),
-    logRetentionDays: readLogRetentionDays(reader, MEMORY_KEY.logRetentionDays),
+    artifactBucket: reader.string(MEMORY_KEY.artifactBucket),
     clients: reader.stringList(MEMORY_KEY.clients, OPTIONAL_LIST),
     environments: parseEnvironments(reader),
     protect: reader.boolean(MEMORY_KEY.protect, DEFAULT_PROTECT),
@@ -94,6 +95,7 @@ export function parseMemoriesSpec(value: unknown, path = "memories"): MemoriesSp
 export interface MemoryReferences {
   network: NetworkSpec;
   services: ServicesSpec;
+  buckets: BucketsSpec;
 }
 
 export function validateMemoriesSpec(specs: MemoriesSpec, references: MemoryReferences, path = "memories"): void {
@@ -105,12 +107,15 @@ export function validateMemoriesSpec(specs: MemoriesSpec, references: MemoryRefe
     if (group === undefined) {
       errors.add(`${at}.${MEMORY_KEY.subnetGroup}: ${spec.subnetGroup} 서브넷 그룹이 없습니다.`);
     } else {
-      if (group.egress !== OUTBOUND_EGRESS) {
-        errors.add(`${at}.${MEMORY_KEY.subnetGroup}: egress가 ${OUTBOUND_EGRESS}인 서브넷 그룹에만 배치할 수 있습니다.`);
+      if (group.egress !== ISOLATED_EGRESS) {
+        errors.add(`${at}.${MEMORY_KEY.subnetGroup}: egress가 ${ISOLATED_EGRESS}인 서브넷 그룹에만 배치할 수 있습니다.`);
       }
       if (!group.subnets.some((subnet) => subnet.az === spec.az)) {
         errors.add(`${at}.${MEMORY_KEY.az}: ${spec.subnetGroup} 서브넷 그룹에 ${spec.az} 서브넷이 없습니다.`);
       }
+    }
+    if (!(spec.artifactBucket in references.buckets)) {
+      errors.add(`${at}.${MEMORY_KEY.artifactBucket}: ${spec.artifactBucket} 버킷이 없습니다.`);
     }
     for (const client of spec.clients) {
       if (!(client in references.services)) {

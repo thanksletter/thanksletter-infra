@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { parseServicesSpec } from "../container-service";
 import { parseNetworkSpec, validateNetworkSpec } from "../network";
+import { parseBucketsSpec } from "../storage";
 import {
   type MemoryReferences,
   parseMemoriesSpec,
@@ -13,8 +14,9 @@ import {
 
 const MEMORY = {
   instanceType: "t4g.micro",
-  subnetGroup: "api",
+  subnetGroup: "cache",
   az: "ap-northeast-2a",
+  artifactBucket: "artifacts",
   environments: ["dev", "prod"],
 };
 
@@ -55,6 +57,14 @@ const NETWORK = parseNetworkSpec({
       ],
     },
     {
+      name: "cache",
+      egress: "none",
+      subnets: [
+        { az: "ap-northeast-2a", cidr: "10.0.41.0/24" },
+        { az: "ap-northeast-2c", cidr: "10.0.42.0/24" },
+      ],
+    },
+    {
       name: "db",
       egress: "none",
       subnets: [
@@ -78,17 +88,18 @@ const SERVICES = parseServicesSpec({
   },
 });
 
-const REFERENCES: MemoryReferences = { network: NETWORK, services: SERVICES };
+const BUCKETS = parseBucketsSpec({ artifacts: { versioning: false } });
+
+const REFERENCES: MemoryReferences = { network: NETWORK, services: SERVICES, buckets: BUCKETS };
 
 describe("메모리 저장소 설정", () => {
   describe("필수 값만 지정하면", () => {
-    it("디스크, 로그 보관 기간, 삭제 보호 기본값을 적용한다.", () => {
+    it("디스크, 삭제 보호 기본값을 적용한다.", () => {
       const memories = parseMemoriesSpec({ main: MEMORY });
 
       assert.deepEqual(memories.main, {
         ...MEMORY,
         volumeSize: 8,
-        logRetentionDays: 7,
         clients: [],
         protect: false,
       });
@@ -140,15 +151,6 @@ describe("메모리 저장소 설정", () => {
     });
   });
 
-  describe("로그 보관 기간을 CloudWatch가 지원하지 않는 값으로 지정하면", () => {
-    it("오류가 발생한다.", () => {
-      assert.throws(
-        () => parseMemoriesSpec({ main: { ...MEMORY, logRetentionDays: 10 } }),
-        /memories\.main\.logRetentionDays: 1, 3, 5, 7/,
-      );
-    });
-  });
-
   describe("Redis 값을 평문 설정에 지정하면", () => {
     it("오류가 발생한다.", () => {
       assert.throws(
@@ -178,13 +180,24 @@ describe("메모리 저장소 설정", () => {
       });
     });
 
-    describe("외부로 나갈 수 없는 서브넷 그룹을 지정하면", () => {
+    describe("외부로 나갈 수 있는 서브넷 그룹을 지정하면", () => {
       it("오류가 발생한다.", () => {
-        const memories = parseMemoriesSpec({ main: { ...MEMORY, subnetGroup: "db" } });
+        const memories = parseMemoriesSpec({ main: { ...MEMORY, subnetGroup: "api" } });
 
         assert.throws(
           () => validateMemoriesSpec(memories, REFERENCES),
-          /memories\.main\.subnetGroup: egress가 nat인 서브넷 그룹에만 배치할 수 있습니다/,
+          /memories\.main\.subnetGroup: egress가 none인 서브넷 그룹에만 배치할 수 있습니다/,
+        );
+      });
+    });
+
+    describe("없는 배포 파일 버킷을 지정하면", () => {
+      it("오류가 발생한다.", () => {
+        const memories = parseMemoriesSpec({ main: { ...MEMORY, artifactBucket: "redis" } });
+
+        assert.throws(
+          () => validateMemoriesSpec(memories, REFERENCES),
+          /memories\.main\.artifactBucket: redis 버킷이 없습니다/,
         );
       });
     });
@@ -195,7 +208,7 @@ describe("메모리 저장소 설정", () => {
 
         assert.throws(
           () => validateMemoriesSpec(memories, REFERENCES),
-          /memories\.main\.az: api 서브넷 그룹에 ap-northeast-2b 서브넷이 없습니다/,
+          /memories\.main\.az: cache 서브넷 그룹에 ap-northeast-2b 서브넷이 없습니다/,
         );
       });
     });
