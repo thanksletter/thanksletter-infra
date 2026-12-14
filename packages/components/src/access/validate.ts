@@ -15,7 +15,7 @@ const USER_SECRET_ERROR_TITLE = "접근 사용자 비밀 설정이 올바르지 
 const SESSION_HOURS = { min: 1, max: 12, fallback: 8 };
 const MIN_BASTIONS = 1;
 const MIN_GROUPS = 1;
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const WHITESPACE_PATTERN = /\s/;
 
 const GROUP_KEY = {
   bastions: "bastions",
@@ -32,6 +32,19 @@ const USER_SECRET_KEY = {
   email: "email",
 } as const satisfies { [K in keyof AccessUserSecretSpec]-?: K };
 const USER_SECRET_KEYS: readonly string[] = Object.values(USER_SECRET_KEY);
+
+export function isEmail(value: string): boolean {
+  const at = value.indexOf("@");
+  const domain = value.slice(at + 1);
+  return (
+    at > 0 &&
+    !domain.includes("@") &&
+    domain.includes(".") &&
+    !domain.startsWith(".") &&
+    !domain.endsWith(".") &&
+    !WHITESPACE_PATTERN.test(value)
+  );
+}
 
 export function parseAccessGroupsSpec(value: unknown, path = "accessGroups"): AccessGroupsSpec {
   return parseNamedSpecs(value, path, GROUP_KEYS, GROUP_ERROR_TITLE, (reader) => ({
@@ -81,7 +94,7 @@ export function validateAccessUsersSpec(
 export function parseAccessUserSecretsSpec(value: unknown, path = "accessUserSecrets"): AccessUserSecretsSpec {
   return parseNamedSpecs(value, path, USER_SECRET_KEYS, USER_SECRET_ERROR_TITLE, (reader) => {
     const email = reader.string(USER_SECRET_KEY.email);
-    if (email !== "" && !EMAIL_PATTERN.test(email)) {
+    if (email !== "" && !isEmail(email)) {
       reader.errors.add(`${reader.at(USER_SECRET_KEY.email)}: 이메일 형식이 아닙니다.`);
     }
     return { email };
