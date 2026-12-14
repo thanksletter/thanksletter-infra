@@ -22,6 +22,8 @@ const DISTRIBUTION = {
 
 const TOKEN = "a".repeat(32);
 
+const BASIC_AUTH_SECRET = { originVerifyToken: TOKEN, basicAuthUsername: "dev-user", basicAuthPassword: "dev-password" };
+
 const CERTIFICATE = parseCertificateSpec({
   zoneName: "thanksletter.com",
   domainName: "thanksletter.com",
@@ -50,7 +52,13 @@ describe("CloudFront 배포 설정", () => {
     it("삭제 보호를 비활성화한다.", () => {
       const distributions = parseDistributionsSpec({ web: DISTRIBUTION });
 
-      assert.deepEqual(distributions.web, { ...DISTRIBUTION, protect: false });
+      assert.equal(distributions.web.protect, false);
+    });
+
+    it("Basic 인증을 사용하지 않는다.", () => {
+      const distributions = parseDistributionsSpec({ web: DISTRIBUTION });
+
+      assert.equal(distributions.web.basicAuth, false);
     });
   });
 
@@ -245,7 +253,42 @@ describe("CloudFront 배포 비밀 설정", () => {
     it("그대로 읽는다.", () => {
       const secrets = parseDistributionSecretsSpec({ web: { originVerifyToken: TOKEN } });
 
-      assert.deepEqual(secrets.web, { originVerifyToken: TOKEN });
+      assert.deepEqual(secrets.web, { originVerifyToken: TOKEN, basicAuthUsername: null, basicAuthPassword: null });
+    });
+  });
+
+  describe("Basic 인증 아이디와 비밀번호를 지정하면", () => {
+    it("그대로 읽는다.", () => {
+      const secrets = parseDistributionSecretsSpec({ web: { ...BASIC_AUTH_SECRET } });
+
+      assert.deepEqual(secrets.web, BASIC_AUTH_SECRET);
+    });
+  });
+
+  describe("Basic 인증 아이디만 지정하면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => parseDistributionSecretsSpec({ web: { originVerifyToken: TOKEN, basicAuthUsername: "dev-user" } }),
+        /distributionSecrets\.web: Basic 인증 아이디와 비밀번호를 함께 지정해야 합니다/,
+      );
+    });
+  });
+
+  describe("Basic 인증 비밀번호가 8자보다 짧으면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => parseDistributionSecretsSpec({ web: { ...BASIC_AUTH_SECRET, basicAuthPassword: "short" } }),
+        /distributionSecrets\.web\.basicAuthPassword: 공백을 제외한 ASCII 문자 8~128자여야 합니다/,
+      );
+    });
+  });
+
+  describe("Basic 인증 아이디에 콜론이 있으면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => parseDistributionSecretsSpec({ web: { ...BASIC_AUTH_SECRET, basicAuthUsername: "dev:user" } }),
+        /distributionSecrets\.web\.basicAuthUsername: 영문, 숫자, 점, 밑줄, 하이픈 3~64자여야 합니다/,
+      );
     });
   });
 
@@ -266,6 +309,30 @@ describe("CloudFront 배포 비밀 설정", () => {
       assert.throws(
         () => validateDistributionSecretsSpec(secrets, distributions),
         /distributionSecrets\.web: web 배포의 비밀 설정을 지정해야 합니다/,
+      );
+    });
+  });
+
+  describe("Basic 인증을 사용하는 배포에 아이디와 비밀번호가 없으면", () => {
+    it("오류가 발생한다.", () => {
+      const distributions = parseDistributionsSpec({ web: { ...DISTRIBUTION, basicAuth: true } });
+      const secrets = parseDistributionSecretsSpec({ web: { originVerifyToken: TOKEN } });
+
+      assert.throws(
+        () => validateDistributionSecretsSpec(secrets, distributions),
+        /distributionSecrets\.web: web 배포의 Basic 인증 아이디와 비밀번호를 지정해야 합니다/,
+      );
+    });
+  });
+
+  describe("Basic 인증을 사용하지 않는 배포에 아이디와 비밀번호가 있으면", () => {
+    it("오류가 발생한다.", () => {
+      const distributions = parseDistributionsSpec({ web: DISTRIBUTION });
+      const secrets = parseDistributionSecretsSpec({ web: { ...BASIC_AUTH_SECRET } });
+
+      assert.throws(
+        () => validateDistributionSecretsSpec(secrets, distributions),
+        /distributionSecrets\.web: web 배포는 Basic 인증을 사용하지 않습니다/,
       );
     });
   });
