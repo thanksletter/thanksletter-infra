@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { parseDatabasesSpec } from "../database";
+import { parseMemoriesSpec } from "../memory";
 import { parseNetworkSpec, validateNetworkSpec } from "../network";
 import { parseBastionsSpec, validateBastionsSpec } from "./validate";
 
@@ -48,8 +49,12 @@ const DATABASES = parseDatabasesSpec({
   main: { engineVersion: "8.4", instanceClass: "db.t4g.micro", subnetGroup: "db" },
 });
 
+const MEMORIES = parseMemoriesSpec({
+  main: { instanceType: "t4g.micro", subnetGroup: "db", az: "ap-northeast-2a", artifactBucket: "artifacts", environments: ["dev"] },
+});
+
 function validate(bastion: Record<string, unknown>): void {
-  validateBastionsSpec(parseBastionsSpec({ db: bastion }), { network: NETWORK, databases: DATABASES });
+  validateBastionsSpec(parseBastionsSpec({ db: bastion }), { network: NETWORK, databases: DATABASES, memories: MEMORIES });
 }
 
 describe("bastion 설정", () => {
@@ -57,7 +62,7 @@ describe("bastion 설정", () => {
     it("디스크 8GB, 삭제 보호 해제를 기본값으로 사용한다.", () => {
       const bastions = parseBastionsSpec({ db: BASTION });
 
-      assert.deepEqual(bastions.db, { ...BASTION, volumeSize: 8, protect: false });
+      assert.deepEqual(bastions.db, { ...BASTION, memories: [], volumeSize: 8, protect: false });
     });
   });
 
@@ -65,8 +70,16 @@ describe("bastion 설정", () => {
     assert.throws(() => parseBastionsSpec({ db: { ...BASTION, instanceType: "t3.nano" } }), /ARM\(Graviton\)/);
   });
 
-  it("접속할 데이터베이스가 없으면 거부한다.", () => {
-    assert.throws(() => parseBastionsSpec({ db: { ...BASTION, databases: [] } }), /databases/);
+  it("데이터베이스와 메모리 저장소 중 접속할 대상이 없으면 거부한다.", () => {
+    assert.throws(() => parseBastionsSpec({ db: { ...BASTION, databases: [] } }), /접속할 대상을 하나 이상/);
+  });
+
+  it("메모리 저장소만 지정해도 통과한다.", () => {
+    assert.doesNotThrow(() => validate({ ...BASTION, databases: [], memories: ["main"] }));
+  });
+
+  it("없는 메모리 저장소면 거부한다.", () => {
+    assert.throws(() => validate({ ...BASTION, memories: ["other"] }), /other 메모리 저장소가 없습니다/);
   });
 
   it("NAT를 사용하는 서브넷 그룹이면 통과한다.", () => {

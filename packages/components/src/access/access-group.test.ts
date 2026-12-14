@@ -12,6 +12,9 @@ import { AccessUser } from "./access-user";
 const ASSIGNMENT_TYPE = "aws:ssoadmin/accountAssignment:AccountAssignment";
 const MEMBERSHIP_TYPE = "aws:identitystore/groupMembership:GroupMembership";
 const BASTION_ARN = "arn:aws:ec2:ap-northeast-2:111111111111:instance/i-bastion";
+const SECRET_ARN = "arn:aws:secretsmanager:ap-northeast-2:111111111111:secret:redis-dev-password";
+const PARAMETER_ARN = "arn:aws:ssm:ap-northeast-2:111111111111:parameter/redis/dev/connection";
+const TARGETS = { instanceArns: [BASTION_ARN], secretArns: [SECRET_ARN], parameterArns: [PARAMETER_ARN] };
 
 const ARGS: AccessGroupArgs = {
   name: "thanksletter-db-access",
@@ -20,6 +23,8 @@ const ARGS: AccessGroupArgs = {
   identityStoreId: "d-123",
   accountId: "111111111111",
   bastionInstanceArns: [BASTION_ARN],
+  secretArns: [SECRET_ARN],
+  parameterArns: [PARAMETER_ARN],
   sessionHours: 8,
 };
 
@@ -88,12 +93,12 @@ describe("접근 그룹", () => {
 
       const policy = JSON.parse(await valueOf(group.policy.inlinePolicy)) as BastionAccessPolicyDocument;
 
-      assert.deepEqual(policy, bastionAccessPolicyDocument("ap-northeast-2", [BASTION_ARN]));
+      assert.deepEqual(policy, bastionAccessPolicyDocument("ap-northeast-2", TARGETS));
     });
   });
 
   describe("bastion 접속 정책", () => {
-    const document = bastionAccessPolicyDocument("ap-northeast-2", [BASTION_ARN]);
+    const document = bastionAccessPolicyDocument("ap-northeast-2", TARGETS);
 
     it("SSH 세션 문서로 지정한 bastion에만 세션을 연다.", () => {
       const statement = statementWith(document, "ssm:StartSession");
@@ -119,6 +124,28 @@ describe("접근 그룹", () => {
         { resource: statement.Resource, condition: statement.Condition },
         { resource: [BASTION_ARN], condition: { StringEquals: { "ec2:osuser": "ec2-user" } } },
       );
+    });
+
+    it("Redis 비밀번호는 지정한 비밀만 읽는다.", () => {
+      const statement = statementWith(document, "secretsmanager:GetSecretValue");
+
+      assert.deepEqual(statement.Resource, [SECRET_ARN]);
+    });
+
+    it("Redis 접속 주소는 지정한 파라미터만 읽는다.", () => {
+      const statement = statementWith(document, "ssm:GetParameter");
+
+      assert.deepEqual(statement.Resource, [PARAMETER_ARN]);
+    });
+
+    it("Redis 대상이 없으면 비밀과 파라미터 읽기 권한을 두지 않는다.", () => {
+      const actions = bastionAccessPolicyDocument("ap-northeast-2", {
+        instanceArns: [BASTION_ARN],
+        secretArns: [],
+        parameterArns: [],
+      }).Statement.flatMap((statement) => statement.Action);
+
+      assert.ok(!actions.includes("secretsmanager:GetSecretValue") && !actions.includes("ssm:GetParameter"));
     });
 
     it("그 밖에는 인스턴스와 데이터베이스 조회만 허용한다.", () => {

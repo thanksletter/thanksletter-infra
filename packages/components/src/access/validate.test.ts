@@ -52,6 +52,14 @@ describe("접근 사용자 비밀 설정", () => {
     assert.deepEqual(secrets.member, PROFILE);
   });
 
+  it("@ 뒤에 도메인이 없으면 거부한다.", () => {
+    assert.throws(() => parseAccessUserSecretsSpec({ member: { email: "member@example" } }), /이메일 형식/);
+  });
+
+  it("@가 두 번 이상이면 거부한다.", () => {
+    assert.throws(() => parseAccessUserSecretsSpec({ member: { email: "a@b@example.com" } }), /이메일 형식/);
+  });
+
   it("이메일 형식이 아니면 거부한다.", () => {
     assert.throws(() => parseAccessUserSecretsSpec({ member: { ...PROFILE, email: "member" } }), /이메일 형식/);
   });
