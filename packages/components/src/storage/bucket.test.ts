@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import * as pulumi from "@pulumi/pulumi";
+import { recordPulumiMocks } from "../pulumi-mocks";
 import {
   Bucket,
   type BucketArgs,
@@ -32,7 +33,7 @@ interface Outputs {
 }
 
 interface Created {
-  byType: Map<string, Inputs[]>;
+  inputsOf: (type: string) => Inputs[];
   names: string[];
   options: Map<string, ResourceOptions>;
   outputs: Outputs;
@@ -54,40 +55,17 @@ const ARGS: BucketArgs = {
 };
 
 async function createBucket(name: string, args: BucketArgs): Promise<Created> {
+  const recorder = await recordPulumiMocks({
+    id: (type, _name, inputs) => (type === BUCKET_TYPE ? String(inputs.bucket) : undefined),
+    state: (type, _name, inputs) => (type === BUCKET_TYPE ? { arn: bucketArn(String(inputs.bucket)) } : {}),
+  });
   const created: Created = {
-    byType: new Map(),
+    inputsOf: (type) => recorder.inputsOf(type),
     names: [],
     options: new Map(),
     outputs: { arn: "", bucketName: "" },
   };
   const pendingDependencies: Promise<void>[] = [];
-
-  await pulumi.runtime.setMocks(
-    {
-      newResource(resource) {
-        const inputs: Inputs = resource.inputs;
-        if (resource.type === Bucket.TYPE) {
-          return { id: undefined, state: inputs };
-        }
-        created.names.push(resource.name);
-        created.byType.set(resource.type, [...(created.byType.get(resource.type) ?? []), inputs]);
-        if (resource.type === BUCKET_TYPE) {
-          const bucketName = String(inputs.bucket);
-          return {
-            id: bucketName,
-            state: { ...inputs, arn: bucketArn(bucketName) },
-          };
-        }
-        return { id: `${resource.name}-id`, state: inputs };
-      },
-      call(call) {
-        throw new Error(`예상하지 않은 조회가 실행되었습니다: ${call.token}`);
-      },
-    },
-    "thanksletter",
-    "main",
-    false,
-  );
 
   const bucket = new Bucket(name, args, {
     transformations: [
@@ -121,12 +99,13 @@ async function createBucket(name: string, args: BucketArgs): Promise<Created> {
     lifecycleId: bucket.lifecycleId,
   });
   await Promise.all(pendingDependencies);
+  created.names = recorder.names();
   created.outputs = { arn: String(outputs.arn), bucketName: String(outputs.bucketName) };
   return created;
 }
 
 function only(created: Created, type: string): Inputs {
-  const items = created.byType.get(type) ?? [];
+  const items = created.inputsOf(type);
   assert.equal(items.length, 1, `${type} 리소스가 하나여야 합니다.`);
   return items[0];
 }
@@ -405,7 +384,7 @@ describe("S3 버킷 컴포넌트", () => {
     it("CORS 설정을 생성하지 않는다.", async () => {
       const created = await createBucket("cors-none", ARGS);
 
-      assert.equal(created.byType.get(CORS_TYPE), undefined);
+      assert.deepEqual(created.inputsOf(CORS_TYPE), []);
     });
   });
 

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import * as pulumi from "@pulumi/pulumi";
+import { recordPulumiMocks } from "../pulumi-mocks";
 import { lifecyclePolicyDocument, Repository, type RepositoryArgs } from "./repository";
 
 const ECR_REPOSITORY_TYPE = "aws:ecr/repository:Repository";
@@ -12,7 +13,6 @@ type Inputs = Record<string, unknown>;
 interface Created {
   repositories: (Inputs & { resourceName: string })[];
   policies: Inputs[];
-  protectedNames: string[];
 }
 
 const ARGS: RepositoryArgs = {
@@ -30,48 +30,28 @@ async function createRepository(
   name: string,
   args: RepositoryArgs,
 ): Promise<{ repositoryUrl: string; created: Created }> {
-  const created: Created = { repositories: [], policies: [], protectedNames: [] };
-
-  await pulumi.runtime.setMocks(
-    {
-      newResource(resource) {
-        const inputs: Inputs = resource.inputs;
-        switch (resource.type) {
-          case Repository.TYPE:
-            return { id: undefined, state: inputs };
-          case ECR_REPOSITORY_TYPE: {
-            created.repositories.push({ ...inputs, resourceName: resource.name });
-            const repositoryName = String(inputs.name);
-            return {
-              id: repositoryName,
-              state: {
-                ...inputs,
-                arn: `arn:aws:ecr:ap-northeast-2:000000000000:repository/${repositoryName}`,
-                repositoryUrl: `${REGISTRY}/${repositoryName}`,
-              },
-            };
+  const recorder = await recordPulumiMocks({
+    types: [ECR_REPOSITORY_TYPE, ECR_LIFECYCLE_POLICY_TYPE],
+    id: (type, _name, inputs) => (type === ECR_REPOSITORY_TYPE ? String(inputs.name) : undefined),
+    state: (type, _name, inputs) =>
+      type === ECR_REPOSITORY_TYPE
+        ? {
+            arn: `arn:aws:ecr:ap-northeast-2:000000000000:repository/${String(inputs.name)}`,
+            repositoryUrl: `${REGISTRY}/${String(inputs.name)}`,
           }
-          case ECR_LIFECYCLE_POLICY_TYPE:
-            created.policies.push(inputs);
-            return { id: `${resource.name}-id`, state: inputs };
-          default:
-            throw new Error(`예상하지 않은 리소스가 생성되었습니다: ${resource.type}`);
-        }
-      },
-      call(call) {
-        throw new Error(`예상하지 않은 조회가 실행되었습니다: ${call.token}`);
-      },
-    },
-    "thanksletter",
-    "main",
-    false,
-  );
+        : {},
+  });
 
   const repository = new Repository(name, args);
   const outputs = await pulumi.runtime.serializeProperties(name, {
     repositoryUrl: repository.repositoryUrl,
     lifecyclePolicyId: repository.lifecyclePolicyId,
   });
+  const names = recorder.namesOf(ECR_REPOSITORY_TYPE);
+  const created: Created = {
+    repositories: recorder.inputsOf(ECR_REPOSITORY_TYPE).map((inputs, index) => ({ ...inputs, resourceName: names[index] })),
+    policies: recorder.inputsOf(ECR_LIFECYCLE_POLICY_TYPE),
+  };
   return { repositoryUrl: outputs.repositoryUrl, created };
 }
 
