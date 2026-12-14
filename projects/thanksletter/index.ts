@@ -192,7 +192,7 @@ const memories = new Map(
       region,
       amiId: memoryAmiId,
       vpcId: network.vpcId,
-      subnetId: network.subnetIds[spec.subnetGroup][spec.az],
+      subnetId: network.subnetIdIn(spec.subnetGroup, spec.az),
       settings: config.memorySecrets.apply((secrets) => requireMemorySecret(secrets, key)),
     }),
   ]),

@@ -24,6 +24,7 @@ export class Network extends pulumi.ComponentResource {
   readonly vpcId: pulumi.Output<string>;
   readonly subnetIds: Record<string, Record<string, pulumi.Output<string>>>;
   readonly natGatewayIds: pulumi.Output<string>[];
+  private readonly subnetIdsByAz: Map<string, pulumi.Output<string>>;
 
   constructor(name: string, args: NetworkArgs, opts?: pulumi.ComponentResourceOptions) {
     const spec = parseNetworkSpec(args, name);
@@ -115,6 +116,9 @@ export class Network extends pulumi.ComponentResource {
         ),
       ]),
     );
+    this.subnetIdsByAz = new Map(
+      plan.subnets.map((s) => [subnetAzKey(s.group.name, s.spec.az), required(subnets, s, s.name).id]),
+    );
     this.natGatewayIds = [...natGateways.values()].map((nat) => nat.id);
 
     this.registerOutputs({
@@ -123,6 +127,18 @@ export class Network extends pulumi.ComponentResource {
       natGatewayIds: this.natGatewayIds,
     });
   }
+
+  subnetIdIn(group: string, az: string): pulumi.Output<string> {
+    const id = this.subnetIdsByAz.get(subnetAzKey(group, az));
+    if (id === undefined) {
+      throw new Error(`${group} 서브넷 그룹에 ${az} 서브넷이 없습니다.`);
+    }
+    return id;
+  }
+}
+
+function subnetAzKey(group: string, az: string): string {
+  return `${group}/${az}`;
 }
 
 function required<K, V>(map: Map<K, V>, key: K, label: string): V {
