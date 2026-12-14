@@ -19,16 +19,16 @@ set +a
 
 configure_swap() {
   local swap_bytes=$((SWAP_MB * 1024 * 1024))
-  if [ -f /swapfile ] && { [ "$SWAP_MB" = "0" ] || [ "$(stat -c %s /swapfile)" != "$swap_bytes" ]; }; then
+  if [[ -f /swapfile && ( "$SWAP_MB" == "0" || "$(stat -c %s /swapfile)" != "$swap_bytes" ) ]]; then
     if grep -qx /swapfile < <(swapon --show=NAME --noheadings); then
       swapoff /swapfile
     fi
     rm -f /swapfile
   fi
-  if [ "$SWAP_MB" = "0" ]; then
+  if [[ "$SWAP_MB" == "0" ]]; then
     return
   fi
-  if [ ! -f /swapfile ]; then
+  if [[ ! -f /swapfile ]]; then
     dd if=/dev/zero of=/swapfile bs=1M count="$SWAP_MB" status=none
     chmod 600 /swapfile
     mkswap /swapfile >/dev/null
@@ -54,7 +54,7 @@ install_docker() {
     dnf install -y docker
   fi
   systemctl enable --now docker
-  if [ -x "$COMPOSE_PATH" ] && echo "$COMPOSE_SHA256  $COMPOSE_PATH" | sha256sum -c --status; then
+  if [[ -x "$COMPOSE_PATH" ]] && echo "$COMPOSE_SHA256  $COMPOSE_PATH" | sha256sum -c --status; then
     return
   fi
   local download
@@ -68,7 +68,7 @@ install_docker() {
 ensure_password() {
   local versions
   versions=$(aws secretsmanager list-secret-version-ids --secret-id "$SECRET_ARN" --query "length(Versions)" --output text)
-  if [ "$versions" != "0" ]; then
+  if [[ "$versions" != "0" ]]; then
     return
   fi
   local secret_file
@@ -110,7 +110,7 @@ start_environment() {
 stop_removed_environments() {
   local project
   while read -r project; do
-    if [ ! -d "$ENVS_DIR/${project#"$PROJECT_PREFIX"}" ]; then
+    if [[ ! -d "$ENVS_DIR/${project#"$PROJECT_PREFIX"}" ]]; then
       docker compose -p "$project" down
     fi
   done < <(docker ps -a --format '{{.Label "com.docker.compose.project"}}' | grep "^$PROJECT_PREFIX" | sort -u || true)

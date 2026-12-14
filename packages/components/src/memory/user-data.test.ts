@@ -172,7 +172,7 @@ describe("설정 스크립트", () => {
   it("비밀번호가 없을 때만 새로 생성한다.", () => {
     const script = readFileSync(SETUP_SCRIPT_PATH, "utf8");
 
-    assert.match(script, /if \[ "\$versions" != "0" \]; then\n {4}return/);
+    assert.match(script, /if \[\[ "\$versions" != "0" \]\]; then\n {4}return/);
   });
 
   it("디스크에는 비밀번호 대신 해시만 저장한다.", () => {
