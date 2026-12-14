@@ -8,8 +8,7 @@ services:
     ports:
       - "${REDIS_PORT}:${REDIS_PORT}"
     volumes:
-      - /opt/thanksletter-redis/envs/${REDIS_ENV}/redis.conf:/usr/local/etc/redis/redis.conf:ro
-      - /opt/thanksletter-redis/envs/${REDIS_ENV}/users.acl:/usr/local/etc/redis/users.acl:ro
+      - /opt/thanksletter-redis/envs/${REDIS_ENV}/config:/usr/local/etc/redis:ro
       - /var/lib/thanksletter-redis/${REDIS_ENV}:/data
     mem_limit: ${CONTAINER_MEMORY_MB}m
     memswap_limit: ${CONTAINER_MEMSWAP_MB}m

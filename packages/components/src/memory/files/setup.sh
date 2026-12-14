@@ -84,8 +84,9 @@ load_redis_image() {
 start_redis() {
   local env_dir="$1"
   install -d -m 0700 -o "$REDIS_UID" "$DATA_DIR/$REDIS_ENV"
-  chown "$REDIS_UID" "$env_dir/users.acl" "$env_dir/redis.conf"
-  chmod 0400 "$env_dir/users.acl" "$env_dir/redis.conf"
+  chown -R "$REDIS_UID" "$env_dir/config"
+  chmod 0500 "$env_dir/config"
+  chmod 0400 "$env_dir/config/users.acl" "$env_dir/config/redis.conf"
   docker compose --env-file "$env_dir/redis.env" -f "$APP_DIR/compose.yaml" up -d --force-recreate --remove-orphans
 }
 
