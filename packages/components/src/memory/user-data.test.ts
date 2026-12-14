@@ -136,6 +136,13 @@ describe("Docker Compose 파일", () => {
     );
   });
 
+  it("설정 파일은 개별 파일이 아닌 환경별 설정 폴더로 연결한다.", () => {
+    const compose = readFileSync(COMPOSE_FILE_PATH, "utf8");
+
+    assert.match(compose, /- \/opt\/thanksletter-redis\/envs\/\$\{REDIS_ENV\}\/config:\/usr\/local\/etc\/redis:ro/);
+    assert.doesNotMatch(compose, /users\.acl:|redis\.conf:/);
+  });
+
   it("미리 불러온 Redis 이미지만 사용하고 외부에서 받지 않는다.", () => {
     const compose = readFileSync(COMPOSE_FILE_PATH, "utf8");
 
@@ -270,6 +277,13 @@ describe("부팅 스크립트", () => {
     ]);
   });
 
+  it("Redis 설정 파일은 환경별 설정 폴더에 기록한다.", () => {
+    const script = bootScript(ARGS);
+
+    assert.match(script, /install -d -m 0700 "\/opt\/thanksletter-redis\/envs\/dev\/config"/);
+    assert.match(script, /base64 -d > "\/opt\/thanksletter-redis\/envs\/dev\/config\/redis\.conf"/);
+  });
+
   it("이전 환경 설정을 지우고 새로 기록한다.", () => {
     const script = bootScript(ARGS);
 
@@ -375,7 +389,7 @@ describe("ACL 동기화", () => {
   it("ACL을 다시 불러오지 못하면 이전 ACL 파일로 되돌린다.", () => {
     const script = readFileSync(ACL_SYNC_SCRIPT_PATH, "utf8");
 
-    assert.match(script, /if ! reload_acl; then\n {6}printf '%s\\n' "\$previous" >"\$env_dir\/users\.acl"/);
+    assert.match(script, /if ! reload_acl; then\n {6}printf '%s\\n' "\$previous" >"\$env_dir\/config\/users\.acl"/);
   });
 
   it("Redis를 재시작하지 않는다.", () => {
