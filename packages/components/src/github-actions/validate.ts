@@ -6,7 +6,7 @@ import type { EcsDeploySpec, GithubActionsRoleSpec, GithubActionsRolesSpec } fro
 
 const ERROR_TITLE = "GitHub Actions 역할 설정이 올바르지 않습니다";
 const REPOSITORY_PATTERN = /^[A-Za-z0-9_.-]+@[0-9]+\/[A-Za-z0-9_.-]+@[0-9]+$/;
-const BRANCH_PATTERN = /^[A-Za-z0-9._\/-]+$/;
+const BRANCH_PATTERN = /^[A-Za-z0-9._\/-]+\*?$/;
 const MANAGED_POLICY_PATTERN = /^[A-Za-z0-9+=,.@_-]+$/;
 const ENVIRONMENT_PATTERN = /^[A-Za-z0-9._-]+$/;
 const OPTIONAL_LIST = 0;

@@ -178,7 +178,7 @@ config:
     web-dev:
       repository: thanksletter@358311221/thanksletter-web@1462866819
       branches:
-        - dev
+        - thsltr-*
       ecsDeploy:
         repositories:
           - web
@@ -202,7 +202,7 @@ config:
     server-dev:
       repository: thanksletter@358311221/thanksletter-server@1462865995
       branches:
-        - dev
+        - thsltr-*
       ecsDeploy:
         repositories:
           - api
