@@ -1,6 +1,8 @@
 import * as pulumi from "@pulumi/pulumi";
 import {
   parseBucketsSpec,
+  parseMemorySecretsSpec,
+  parseMemoriesSpec,
   parseCertificateSpec,
   parseContainerPortsSpec,
   parseDatabaseSecretsSpec,
@@ -13,6 +15,8 @@ import {
   parseNetworkSpec,
   parseRepositoriesSpec,
   parseServicesSpec,
+  validateMemorySecretsSpec,
+  validateMemoriesSpec,
   validateContainerPortsSpec,
   validateDatabaseSecretsSpec,
   validateDatabasesSpec,
@@ -45,6 +49,8 @@ export function loadThanksletterConfig() {
   validateGithubActionsRolesSpec(githubActionsRoles, { repositories, services });
   const databases = parseDatabasesSpec(config.requireObject("databases"));
   validateDatabasesSpec(databases, { network, services });
+  const memories = parseMemoriesSpec(config.requireObject("memories"));
+  validateMemoriesSpec(memories, { network, services });
   return {
     network,
     certificate,
@@ -64,6 +70,12 @@ export function loadThanksletterConfig() {
       const databaseSecrets = parseDatabaseSecretsSpec(value);
       validateDatabaseSecretsSpec(databaseSecrets, databases);
       return databaseSecrets;
+    }),
+    memories,
+    memorySecrets: config.requireSecretObject<unknown>("memorySecrets").apply((value) => {
+      const memorySecrets = parseMemorySecretsSpec(value);
+      validateMemorySecretsSpec(memorySecrets, memories);
+      return memorySecrets;
     }),
     distributions,
     distributionSecrets: config.requireSecretObject<unknown>("distributionSecrets").apply((value) => {

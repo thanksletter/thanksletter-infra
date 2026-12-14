@@ -10,5 +10,6 @@ export * from "./container-service";
 export * from "./dns";
 export * from "./environment";
 export * from "./database";
+export * from "./memory";
 export * from "./distribution";
 export * from "./waf";
