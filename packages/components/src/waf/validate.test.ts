@@ -14,6 +14,7 @@ const DISTRIBUTION = {
   originDomain: "origin.thanksletter.com",
   cachedPaths: ["/images/*"],
   priceClass: "PriceClass_200" as const,
+  basicAuth: false,
   protect: false,
 };
 
