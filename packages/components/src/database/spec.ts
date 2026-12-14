@@ -9,6 +9,8 @@ export interface DatabaseSpec {
   logExports: string[];
   logRetentionDays: number;
   clients: string[];
+  iamAuthentication: boolean;
+  applyImmediately: boolean;
   protect: boolean;
 }
 

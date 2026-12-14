@@ -38,6 +38,14 @@ describe("접근 사용자 설정", () => {
     assert.throws(() => parseAccessUsersSpec({ member: { groups: [] } }), /groups/);
   });
 
+  it("MySQL 계정 이름 길이인 32자를 넘으면 거부한다.", () => {
+    assert.throws(() => parseAccessUsersSpec({ ["a".repeat(33)]: { groups: ["db-access"] } }), /32자 이하/);
+  });
+
+  it("32자까지는 허용한다.", () => {
+    assert.doesNotThrow(() => parseAccessUsersSpec({ ["a".repeat(32)]: { groups: ["db-access"] } }));
+  });
+
   it("없는 접근 그룹이면 거부한다.", () => {
     const users = parseAccessUsersSpec({ member: { groups: ["other"] } });
 

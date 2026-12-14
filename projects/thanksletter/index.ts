@@ -1,6 +1,7 @@
 import * as aws from "@pulumi/aws";
 import * as pulumi from "@pulumi/pulumi";
 import {
+  AccessAttributes,
   AccessGroup,
   type AccessUserSecretsSpec,
   AccessUser,
@@ -382,6 +383,17 @@ function bastionMemoryTargets(keys: string[]): { secretArns: pulumi.Output<strin
   };
 }
 
+const accessAttributes = new AccessAttributes(resourceName("sso-attributes"), { instanceArn: ssoInstanceArn });
+
+function bastionDatabaseResourceIds(keys: string[]): pulumi.Output<string>[] {
+  return [...new Set(keys.flatMap((key) => config.bastions[key].databases))]
+    .filter((databaseKey) => config.databases[databaseKey].iamAuthentication)
+    .flatMap((databaseKey) => {
+      const database = databases.get(databaseKey);
+      return database === undefined ? [] : [database.resourceId];
+    });
+}
+
 const accessGroups = new Map(
   Object.entries(config.accessGroups).map(([key, spec]) => [
     key,
@@ -394,7 +406,8 @@ const accessGroups = new Map(
       accountId,
       bastionInstanceArns: spec.bastions.map((bastion) => requireBastion(bastion).instanceArn),
       ...bastionMemoryTargets(spec.bastions),
-    }),
+      databaseResourceIds: bastionDatabaseResourceIds(spec.bastions),
+    }, { dependsOn: [accessAttributes] }),
   ]),
 );
 
