@@ -49,14 +49,15 @@ export function loadThanksletterConfig() {
   validateGithubActionsRolesSpec(githubActionsRoles, { repositories, services });
   const databases = parseDatabasesSpec(config.requireObject("databases"));
   validateDatabasesSpec(databases, { network, services });
+  const buckets = parseBucketsSpec(config.requireObject("buckets"));
   const memories = parseMemoriesSpec(config.requireObject("memories"));
-  validateMemoriesSpec(memories, { network, services });
+  validateMemoriesSpec(memories, { network, services, buckets });
   return {
     network,
     certificate,
     loadBalancers,
     repositories,
-    buckets: parseBucketsSpec(config.requireObject("buckets")),
+    buckets,
     githubActionsRoles,
     environments,
     services,

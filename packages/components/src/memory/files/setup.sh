@@ -8,14 +8,15 @@ readonly PROJECT_PREFIX=thanksletter-redis-
 readonly DATA_DIR=/var/lib/thanksletter-redis
 readonly REDIS_UID=999
 readonly PASSWORD_LENGTH=40
-readonly COMPOSE_VERSION=v5.8.1
-readonly COMPOSE_SHA256=e169103deb35aa6633a78eca0a2a0658275d573dd689a33c839c71badfa00cce
 readonly COMPOSE_PATH=/usr/local/lib/docker/cli-plugins/docker-compose
-readonly COMPOSE_URL="https://github.com/docker/compose/releases/download/$COMPOSE_VERSION/docker-compose-linux-aarch64"
 
 set -a
 . /opt/thanksletter-redis/settings.env
+. /opt/thanksletter-redis/artifact-versions.sh
 set +a
+
+readonly COMPOSE_KEY="redis/compose/$COMPOSE_VERSION/docker-compose-linux-aarch64"
+readonly REDIS_IMAGE_KEY="redis/images/${REDIS_IMAGE_ID#sha256:}.tar"
 
 configure_swap() {
   local swap_bytes=$((SWAP_MB * 1024 * 1024))
@@ -59,30 +60,46 @@ install_docker() {
   fi
   local download
   download=$(mktemp)
-  curl -fsSL --proto '=https' --tlsv1.2 -o "$download" "$COMPOSE_URL"
+  aws s3 cp --only-show-errors "s3://$ARTIFACT_BUCKET/$COMPOSE_KEY" "$download"
   echo "$COMPOSE_SHA256  $download" | sha256sum -c --status
   install -D -m 0755 "$download" "$COMPOSE_PATH"
   rm -f "$download"
 }
 
+load_redis_image() {
+  if [[ "$(docker image inspect --format '{{.Id}}' "$REDIS_IMAGE" 2>/dev/null || true)" == "$REDIS_IMAGE_ID" ]]; then
+    return
+  fi
+  local archive
+  archive=$(mktemp)
+  aws s3 cp --only-show-errors "s3://$ARTIFACT_BUCKET/$REDIS_IMAGE_KEY" "$archive"
+  docker load --quiet --input "$archive" >/dev/null
+  rm -f "$archive"
+  [[ "$(docker image inspect --format '{{.Id}}' "$REDIS_IMAGE")" == "$REDIS_IMAGE_ID" ]]
+}
+
+secrets() {
+  aws secretsmanager --endpoint-url "$SECRETS_ENDPOINT_URL" "$@"
+}
+
 ensure_password() {
   local versions
-  versions=$(aws secretsmanager list-secret-version-ids --secret-id "$SECRET_ARN" --query "length(Versions)" --output text)
+  versions=$(secrets list-secret-version-ids --secret-id "$SECRET_ARN" --query "length(Versions)" --output text)
   if [[ "$versions" != "0" ]]; then
     return
   fi
   local secret_file
   secret_file=$(mktemp -p /run)
-  aws secretsmanager get-random-password --password-length "$PASSWORD_LENGTH" --exclude-punctuation \
+  secrets get-random-password --password-length "$PASSWORD_LENGTH" --exclude-punctuation \
     --require-each-included-type --query RandomPassword --output text | tr -d '\n' >"$secret_file"
-  aws secretsmanager put-secret-value --secret-id "$SECRET_ARN" --secret-string "file://$secret_file" >/dev/null
+  secrets put-secret-value --secret-id "$SECRET_ARN" --secret-string "file://$secret_file" >/dev/null
   rm -f "$secret_file"
 }
 
 write_acl() {
   local env_dir="$1"
   local password_hash
-  password_hash=$(aws secretsmanager get-secret-value --secret-id "$SECRET_ARN" --query SecretString --output text \
+  password_hash=$(secrets get-secret-value --secret-id "$SECRET_ARN" --query SecretString --output text \
     | tr -d '\n' | sha256sum | cut -d ' ' -f 1)
   printf 'user default on #%s ~* &* +@all\n' "$password_hash" >"$env_dir/users.acl"
 }
@@ -119,6 +136,7 @@ stop_removed_environments() {
 configure_swap
 configure_kernel
 install_docker
+load_redis_image
 for env_dir in "$ENVS_DIR"/*/; do
   start_environment "${env_dir%/}"
 done
