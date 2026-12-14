@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import * as pulumi from "@pulumi/pulumi";
+import { recordPulumiMocks } from "../pulumi-mocks";
 import { Certificate, type CertificateArgs } from "./certificate";
 
 const ACM_CERTIFICATE_TYPE = "aws:acm/certificate:Certificate";
@@ -39,58 +40,31 @@ async function createCertificate(
   name: string,
   args: CertificateArgs,
 ): Promise<{ certificateArn: string; created: Created }> {
-  const created: Created = { certificates: [], records: [], validations: [], zoneQueries: [] };
-
-  await pulumi.runtime.setMocks(
-    {
-      newResource(resource) {
-        const inputs: Record<string, unknown> = resource.inputs;
-        switch (resource.type) {
-          case Certificate.TYPE:
-            return { id: undefined, state: inputs };
-          case ACM_CERTIFICATE_TYPE: {
-            created.certificates.push(inputs);
-            const requested: unknown[] = [inputs.domainName];
-            if (Array.isArray(inputs.subjectAlternativeNames)) {
-              requested.push(...inputs.subjectAlternativeNames);
-            }
-            const domains = requested.filter((domain) => typeof domain === "string");
-            return {
-              id: `${resource.name}-id`,
-              state: {
-                ...inputs,
-                arn: CERTIFICATE_ARN,
-                domainValidationOptions: domains.map(validationOption),
-              },
-            };
-          }
-          case ROUTE53_RECORD_TYPE:
-            created.records.push(inputs);
-            return { id: `${resource.name}-id`, state: { ...inputs, fqdn: inputs.name } };
-          case ACM_CERTIFICATE_VALIDATION_TYPE:
-            created.validations.push(inputs);
-            return { id: `${resource.name}-id`, state: inputs };
-          default:
-            throw new Error(`예상하지 않은 리소스가 생성되었습니다: ${resource.type}`);
-        }
-      },
-      call(call) {
-        if (call.token !== ROUTE53_GET_ZONE_TOKEN) {
-          throw new Error(`예상하지 않은 조회가 실행되었습니다: ${call.token}`);
-        }
-        created.zoneQueries.push(call.inputs);
-        return { zoneId: ZONE_ID, name: call.inputs.name, privateZone: false };
-      },
+  const recorder = await recordPulumiMocks({
+    types: [ACM_CERTIFICATE_TYPE, ROUTE53_RECORD_TYPE, ACM_CERTIFICATE_VALIDATION_TYPE],
+    state: (type, _name, inputs) => {
+      if (type === ACM_CERTIFICATE_TYPE) {
+        const requested = [inputs.domainName, ...((inputs.subjectAlternativeNames as unknown[] | undefined) ?? [])];
+        const domains = requested.filter((domain) => typeof domain === "string");
+        return { arn: CERTIFICATE_ARN, domainValidationOptions: domains.map(validationOption) };
+      }
+      return type === ROUTE53_RECORD_TYPE ? { fqdn: inputs.name } : {};
     },
-    "thanksletter",
-    "main",
-    false,
-  );
+    calls: {
+      [ROUTE53_GET_ZONE_TOKEN]: (inputs) => ({ zoneId: ZONE_ID, name: inputs.name, privateZone: false }),
+    },
+  });
 
   const certificate = new Certificate(name, args);
   const outputs = await pulumi.runtime.serializeProperties(name, {
     certificateArn: certificate.certificateArn,
   });
+  const created: Created = {
+    certificates: recorder.inputsOf(ACM_CERTIFICATE_TYPE),
+    records: recorder.inputsOf(ROUTE53_RECORD_TYPE),
+    validations: recorder.inputsOf(ACM_CERTIFICATE_VALIDATION_TYPE),
+    zoneQueries: recorder.queriesOf(ROUTE53_GET_ZONE_TOKEN),
+  };
   return { certificateArn: outputs.certificateArn, created };
 }
 

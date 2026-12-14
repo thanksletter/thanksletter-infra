@@ -3,7 +3,7 @@ import { coversHost } from "../container-service";
 import { belongsToZone, normalizeDomain } from "../domain";
 import type { EnvironmentsSpec } from "../environment";
 import type { LoadBalancersSpec } from "../load-balancer";
-import { ConfigErrors, FieldReader, readNamedEntries } from "../validation";
+import { ConfigErrors, FieldReader, parseNamedSpecs } from "../validation";
 import {
   type DistributionSecretSpec,
   type DistributionSecretsSpec,
@@ -19,7 +19,7 @@ const ORIGIN_VERIFY_TOKEN_PATTERN = /^[A-Za-z0-9]{32,128}$/;
 const BASIC_AUTH_USERNAME_PATTERN = /^[A-Za-z0-9._-]{3,64}$/;
 const BASIC_AUTH_PASSWORD_PATTERN = /^[\x21-\x7E]{8,128}$/;
 const DEFAULT_BASIC_AUTH = false;
-const MIN_CACHED_PATHS = 1;
+const OPTIONAL_CACHED_PATHS = 0;
 const MAX_CACHED_PATHS = 24;
 const DEFAULT_PROTECT = false;
 const INTERNET_FACING = "internet-facing";
@@ -44,7 +44,7 @@ const SECRET_KEYS: readonly string[] = Object.values(SECRET_KEY);
 
 function parseCachedPaths(reader: FieldReader): string[] {
   const at = reader.at(DISTRIBUTION_KEY.cachedPaths);
-  const paths = reader.stringList(DISTRIBUTION_KEY.cachedPaths, MIN_CACHED_PATHS);
+  const paths = reader.stringList(DISTRIBUTION_KEY.cachedPaths, OPTIONAL_CACHED_PATHS);
   if (paths.length > MAX_CACHED_PATHS) {
     reader.errors.add(`${at}: 캐시 경로는 ${MAX_CACHED_PATHS}개까지 지정할 수 있습니다.`);
   }
@@ -60,24 +60,14 @@ function parseCachedPaths(reader: FieldReader): string[] {
 }
 
 export function parseDistributionsSpec(value: unknown, path = "distributions"): DistributionsSpec {
-  const errors = new ConfigErrors();
-  const specs: DistributionsSpec = {};
-  for (const [name, entry] of readNamedEntries(value, path, errors)) {
-    const reader = FieldReader.of(entry, `${path}.${name}`, DISTRIBUTION_KEYS, errors);
-    if (reader === null) {
-      continue;
-    }
-    specs[name] = {
-      loadBalancer: reader.string(DISTRIBUTION_KEY.loadBalancer),
-      originDomain: normalizeDomain(reader.string(DISTRIBUTION_KEY.originDomain)),
-      cachedPaths: parseCachedPaths(reader),
-      priceClass: reader.oneOf(DISTRIBUTION_KEY.priceClass, PRICE_CLASSES),
-      basicAuth: reader.boolean(DISTRIBUTION_KEY.basicAuth, DEFAULT_BASIC_AUTH),
-      protect: reader.boolean(DISTRIBUTION_KEY.protect, DEFAULT_PROTECT),
-    };
-  }
-  errors.throwIfAny(ERROR_TITLE);
-  return specs;
+  return parseNamedSpecs(value, path, DISTRIBUTION_KEYS, ERROR_TITLE, (reader) => ({
+    loadBalancer: reader.string(DISTRIBUTION_KEY.loadBalancer),
+    originDomain: normalizeDomain(reader.string(DISTRIBUTION_KEY.originDomain)),
+    cachedPaths: parseCachedPaths(reader),
+    priceClass: reader.oneOf(DISTRIBUTION_KEY.priceClass, PRICE_CLASSES),
+    basicAuth: reader.boolean(DISTRIBUTION_KEY.basicAuth, DEFAULT_BASIC_AUTH),
+    protect: reader.boolean(DISTRIBUTION_KEY.protect, DEFAULT_PROTECT),
+  }));
 }
 
 export interface DistributionReferences {
@@ -87,18 +77,18 @@ export interface DistributionReferences {
 }
 
 export function distributionAliases(environments: EnvironmentsSpec, distribution: string): string[] {
-  return [...environments.values()].flatMap((environment) =>
-    environment.dns?.distribution === distribution ? [...environment.dns.records, ...environment.dns.redirects] : [],
-  );
+  return [...environments.values()]
+    .flatMap((environment) => environment.dns)
+    .flatMap((dns) => (dns.distribution === distribution ? [...dns.records, ...dns.redirects] : []));
 }
 
 export function distributionRedirects(environments: EnvironmentsSpec, distribution: string): Record<string, string> {
   return Object.fromEntries(
-    [...environments.values()].flatMap((environment) =>
-      environment.dns?.distribution === distribution
-        ? environment.dns.redirects.map((redirect) => [redirect, environment.dns?.records[0] ?? ""] as const)
-        : [],
-    ),
+    [...environments.values()]
+      .flatMap((environment) => environment.dns)
+      .flatMap((dns) =>
+        dns.distribution === distribution ? dns.redirects.map((redirect) => [redirect, dns.records[0]] as const) : [],
+      ),
   );
 }
 
@@ -145,17 +135,18 @@ export function validateDistributionsSpec(
     }
   }
   for (const [env, environment] of references.environments) {
-    const dns = environment.dns;
-    if (dns === null || dns.distribution === null) {
-      continue;
-    }
-    const target = specs[dns.distribution];
-    const dnsAt = `environments.${env}.dns.distribution`;
-    if (target === undefined) {
-      errors.add(`${dnsAt}: ${dns.distribution} 배포가 없습니다.`);
-    } else if (target.loadBalancer !== dns.loadBalancer) {
-      errors.add(`${dnsAt}: ${dns.distribution} 배포의 원본은 ${target.loadBalancer} 로드 밸런서입니다.`);
-    }
+    environment.dns.forEach((dns, index) => {
+      if (dns.distribution === null) {
+        return;
+      }
+      const target = specs[dns.distribution];
+      const dnsAt = `environments.${env}.dns[${index}].distribution`;
+      if (target === undefined) {
+        errors.add(`${dnsAt}: ${dns.distribution} 배포가 없습니다.`);
+      } else if (target.loadBalancer !== dns.loadBalancer) {
+        errors.add(`${dnsAt}: ${dns.distribution} 배포의 원본은 ${target.loadBalancer} 로드 밸런서입니다.`);
+      }
+    });
   }
   for (const [name, loadBalancer] of Object.entries(references.loadBalancers)) {
     const fronted = Object.values(specs).some((spec) => spec.loadBalancer === name);
@@ -167,32 +158,24 @@ export function validateDistributionsSpec(
 }
 
 export function parseDistributionSecretsSpec(value: unknown, path = "distributionSecrets"): DistributionSecretsSpec {
-  const errors = new ConfigErrors();
-  const specs: DistributionSecretsSpec = {};
-  for (const [name, entry] of readNamedEntries(value, path, errors)) {
-    const reader = FieldReader.of(entry, `${path}.${name}`, SECRET_KEYS, errors);
-    if (reader === null) {
-      continue;
-    }
+  return parseNamedSpecs(value, path, SECRET_KEYS, SECRET_ERROR_TITLE, (reader) => {
     const token = reader.string(SECRET_KEY.originVerifyToken);
     if (token !== "" && !ORIGIN_VERIFY_TOKEN_PATTERN.test(token)) {
-      errors.add(`${reader.at(SECRET_KEY.originVerifyToken)}: 영문과 숫자 32~128자여야 합니다.`);
+      reader.errors.add(`${reader.at(SECRET_KEY.originVerifyToken)}: 영문과 숫자 32~128자여야 합니다.`);
     }
     const username = reader.optionalString(SECRET_KEY.basicAuthUsername);
     const password = reader.optionalString(SECRET_KEY.basicAuthPassword);
     if (username !== null && !BASIC_AUTH_USERNAME_PATTERN.test(username)) {
-      errors.add(`${reader.at(SECRET_KEY.basicAuthUsername)}: 영문, 숫자, 점, 밑줄, 하이픈 3~64자여야 합니다.`);
+      reader.errors.add(`${reader.at(SECRET_KEY.basicAuthUsername)}: 영문, 숫자, 점, 밑줄, 하이픈 3~64자여야 합니다.`);
     }
     if (password !== null && !BASIC_AUTH_PASSWORD_PATTERN.test(password)) {
-      errors.add(`${reader.at(SECRET_KEY.basicAuthPassword)}: 공백을 제외한 ASCII 문자 8~128자여야 합니다.`);
+      reader.errors.add(`${reader.at(SECRET_KEY.basicAuthPassword)}: 공백을 제외한 ASCII 문자 8~128자여야 합니다.`);
     }
     if ((username === null) !== (password === null)) {
-      errors.add(`${path}.${name}: Basic 인증 아이디와 비밀번호를 함께 지정해야 합니다.`);
+      reader.errors.add(`${reader.path}: Basic 인증 아이디와 비밀번호를 함께 지정해야 합니다.`);
     }
-    specs[name] = { originVerifyToken: token, basicAuthUsername: username, basicAuthPassword: password };
-  }
-  errors.throwIfAny(SECRET_ERROR_TITLE);
-  return specs;
+    return { originVerifyToken: token, basicAuthUsername: username, basicAuthPassword: password };
+  });
 }
 
 export function validateDistributionSecretsSpec(

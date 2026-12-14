@@ -90,6 +90,8 @@ describe("데이터베이스 설정", () => {
         logExports: [],
         logRetentionDays: 7,
         clients: [],
+        iamAuthentication: false,
+        applyImmediately: false,
         protect: false,
       });
     });

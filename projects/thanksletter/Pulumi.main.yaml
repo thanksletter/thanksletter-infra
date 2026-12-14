@@ -31,6 +31,13 @@ config:
             cidr: 10.0.21.0/24
           - az: ap-northeast-2c
             cidr: 10.0.22.0/24
+      - name: cache
+        egress: none
+        subnets:
+          - az: ap-northeast-2a
+            cidr: 10.0.41.0/24
+          - az: ap-northeast-2c
+            cidr: 10.0.42.0/24
       - name: db
         egress: none
         subnets:
@@ -69,6 +76,16 @@ config:
       cachedPaths:
         - /_next/static/*
         - /images/*
+    api-dev:
+      loadBalancer: public
+      originDomain: origin-api-dev.thanksletter.com
+      priceClass: PriceClass_200
+      protect: false
+    api-prod:
+      loadBalancer: public
+      originDomain: origin-api.thanksletter.com
+      priceClass: PriceClass_200
+      protect: false
   thanksletter:webAcls:
     web:
       distributions:
@@ -122,6 +139,10 @@ config:
         keep: 10
       protect: true
       retainOnDelete: true
+    artifacts:
+      versioning: false
+      protect: false
+      retainOnDelete: false
     dev-note-photos:
       versioning: false
       cors:
@@ -158,7 +179,7 @@ config:
     web-dev:
       repository: thanksletter@358311221/thanksletter-web@1462866819
       branches:
-        - dev
+        - thsltr-*
       ecsDeploy:
         repositories:
           - web
@@ -182,10 +203,25 @@ config:
     server-dev:
       repository: thanksletter@358311221/thanksletter-server@1462865995
       branches:
-        - dev
+        - thsltr-*
       ecsDeploy:
         repositories:
           - api
+        services:
+          api:
+            - dev
+      maxSessionHours: 1
+      protect: true
+    server-prod:
+      repository: thanksletter@358311221/thanksletter-server@1462865995
+      environments:
+        - prod
+      ecsDeploy:
+        repositories:
+          - api
+        services:
+          api:
+            - prod
       maxSessionHours: 1
       protect: true
   thanksletter:services:
@@ -208,25 +244,64 @@ config:
           hosts:
             - www.thanksletter.com
           listenerPriority: 200
+    api:
+      repository: api
+      loadBalancer: public
+      subnetGroup: api
+      healthCheckPath: /api/health
+      cpu: 512
+      memory: 1024
+      logRetentionDays: 7
+      deploymentStrategy: blueGreen
+      bakeTimeMinutes: 5
+      secretVariables:
+        - ENCRYPTION_PASSWORD
+        - ENCRYPTION_SALT
+      environments:
+        dev:
+          desiredCount: 1
+          hosts:
+            - api-dev.thanksletter.com
+          listenerPriority: 300
+          buckets:
+            - dev-note-photos
+          bakeTimeMinutes: 1
+        prod:
+          desiredCount: 0
+          hosts:
+            - api.thanksletter.com
+          listenerPriority: 400
+          buckets:
+            - prod-note-photos
   thanksletter:environments:
     dev:
       dns:
-        zoneName: thanksletter.com
-        loadBalancer: public
-        distribution: web-dev
-        records:
-          - dev.thanksletter.com
+        - zoneName: thanksletter.com
+          loadBalancer: public
+          distribution: web-dev
+          records:
+            - dev.thanksletter.com
+        - zoneName: thanksletter.com
+          loadBalancer: public
+          distribution: api-dev
+          records:
+            - api-dev.thanksletter.com
     prod:
       dns:
-        zoneName: thanksletter.com
-        loadBalancer: public
-        distribution: web-prod
-        records:
-          - www.thanksletter.com
-        redirects:
-          - thanksletter.com
+        - zoneName: thanksletter.com
+          loadBalancer: public
+          distribution: web-prod
+          records:
+            - www.thanksletter.com
+          redirects:
+            - thanksletter.com
+        - zoneName: thanksletter.com
+          loadBalancer: public
+          distribution: api-prod
+          records:
+            - api.thanksletter.com
   thanksletter:containerPorts:
-    secure: v1:eoo8J01hKp+hntCn:GWvw+hh6Vn4F65XgZnsxaQVpu23rPSbu0yIndV9czoFJmAMqBe/GHpAKCsIO9SCSjA==
+    secure: v1:IxnXaiOZb6Ud0RsJ:4Mw19WYAiSFrg8Sk5e0u17fsDsc/C5pIX0kTVsHotvCXQPwGjVt4n6Ath8niIZbo0bCQfHBxHXWy2nnR36gjqUQKupOvZEcI5+51vFayW0ZvUg==
   thanksletter:databases:
     main:
       engineVersion: "8.4"
@@ -248,18 +323,67 @@ config:
         - error
         - slowquery
       logRetentionDays: 7
+      clients:
+        - api
+      iamAuthentication: true
+      applyImmediately: true
       protect: true
+  thanksletter:memories:
+    main:
+      instanceType: t4g.micro
+      subnetGroup: cache
+      az: ap-northeast-2a
+      volumeSize: 8
+      artifactBucket: artifacts
+      clients:
+        - api
+      environments:
+        - dev
+        - prod
+      passwordVersions:
+        dev: 1
+        prod: 1
+      protect: true
+  thanksletter:bastions:
+    db:
+      instanceType: t4g.nano
+      subnetGroup: api
+      az: ap-northeast-2a
+      volumeSize: 8
+      databases:
+        - main
+      memories:
+        - main
+      protect: false
+  thanksletter:accessGroups:
+    db-access:
+      bastions:
+        - db
+      sessionHours: 8
+  thanksletter:accessUsers:
+    jun:
+      groups:
+        - db-access
+    gjune6723:
+      groups:
+        - db-access
+    ernie971009:
+      groups:
+        - db-access
   thanksletter:databaseSecrets:
     secure: v1:iwBR60J9ScYHAmIz:WHyg8cuJugvafZfE2Wh6GrP0vq4PtVI+H0OxKG0TBXSzLhBbCQrNLQL1USEHe4LoS4yn50CrT1ygXfQlLR53Sy53JDelYXJgLmDW5KoO0PyYsYMJ/qyCF0aXqgYus2hXUZq83RLa7J3wxEwwKskKw76IfCWKxqfn8MIiF8krFV7dWftNe6iepF2bCr+p
   thanksletter:distributionSecrets:
-    web-dev:
-      originVerifyToken:
-        secure: v1:ak0xnuVWGUD8/RCC:DEW87f8069T0mx7CYLD/Pq37vtDtFEJy1kNVunHE8J4LDfucL3eiHxzVYiyJnz1gIhzVJLovnLHo5lNvXziMsw==
-      basicAuthUsername:
-        secure: v1:F2rHZtVeOXujz8Be:+VKrxEW+k2hcPDHe9kiDWpzeBo1LGRzPoW3K0hHKdkRuFA==
-      basicAuthPassword:
-        secure: v1:+ily3OkpVM0nMzT+:8aaWm2Mk1+Lyq/m1nOz9PiECLTvVcNFljPwsRceSDJw=
-    web-prod:
-      originVerifyToken:
-        secure: v1:tpCyNIBVO+M/ung6:81buyadiKqG57cbseL9xJt8JPQv6+pgWdDJuPtEvCRZS4hTd9uzIp8m3OO56wd/1o+EwA1q+BqGel/ynebf4CQ==
+    secure: v1:FAPxn/g80oahIQ1t:0JwSJXnQ2rWAzhLmgii4EozPpLVZTyVKj1WBtm1oPvpchXA1qAaWH9kKT4FkEgVIc/9QxFmY7wasW2l/ZJwaG0YDm2dX+X6H9AJQUKFbjdRmhXgWEwKQ8URiAS08ydGMkj0Wx9z7vafT9IQ0/COAIMaTvhPxtz7xt13SJkFjOcOjC16Dj4RsFDvTHPMSruK/1V1uv1vBOweZ+u1ON1vvihrLnmJTyomGmR2pOgTpBimJSgHFr8rK26EcF27bMPfHfHnOc362AUzZyw4WABiCTaAvIhzZu5m5kvKekIT80mlZHg63g7RyGwnSQvm6Zt+dSEvEESHdvuH5jn+EgIgQWWj/bixMa9sN5DRGuzWH8wV3IpOwPF+7qnM5Nj9XI7fU2AsXSPax2Q9WSujM474I0rNL6OrhzKagdvalrig/viC8v6mcpLq3L0VKQRcWmSWXezQVjW1+oQBhOC1m6HyvZ8ZyAWOPnarXUWCDHGBSHn6PDTcBlVf04nk2TuN4xaGF8RoXds951xAZmzPLc+fCTNpMt8ouQWZjdue2flYEZLWDxPaUBsTMiArUK4O/DXM5yvW4zZ1HSmPTJVvEkplyZvwhByEjsUnk7E5eBnxNig==
+  thanksletter:memorySecrets:
+    secure: v1:1+6T5w7v6/zOQGlA:Ktpr+JxZ6VIILBTJcZwBMdGwfNnv5dkv2oagZjfXueMZZ6kUbAQns3Fm5QrUVd4K86VuL2z8queAxZbQ22IbaG3YzeupPfoEFX41Dhz4336qwgfSMxFkyw/WTiVahhZmjjn2O0YcyhvZzUPwH8mCB1aymR5i0NqZWtOhwCgRB/oxeZjXEvDXWWhDGTQBTcJzh6FUX1Oyd3pE0c9XZRGd1R2faGedoCpst6l66OLw5YGEiF4dKmmPlGyBg2YONwFy16nvpTfNPXGswW78IVc4oAl+HmDN6g3LKuVx0h0vd8ZeGTxkvMCLSwq7ZWYIW3hk53IuxgE6/73jF357B/jvV9dqEUh2Vps6EYwyPHvTGUfZV4/npllD2sQxQOvG1Ko6AW0DbHbCE/aqA3Cb/ek0rYpaGAm3oNY4bOFvi29krAOw/XKRif/lK/N4Jdjx25Ouk7SGUSOWa957cM0Vg3Td7/YSjMV2YZ4PJZ+4fTTxgQHjYdiykVn4yAIfIU8A/djpfvSnzgxmEYaB3n37g1wTFRGPjhLye0F0t//P+XMe3k1GbqFJyxRMRy2qdFEFqKnwqxOeVWqtN3bjv1dp7gZsJp0oYKLOHbgaviEiJ4jsvCR3GMWAciUMkFcw4MReX9TYBCJKuL3ijp6yKEpdrL8G+y5YPyOF+co6TMx2vUPPJoLyN1VvV2ErAxXQW/RRDi5RYzuG/FcfxmYY4PysttH3PscT03E0tnco8U2oL7B2RLrydy0bxALJe/HgTQ41pNd+6Xmkub8yfxBNHDFCR+dMThhAHL3HAJgB36pi+WEL9FiB6/DLj4Au/1mjpOqTaUyUy++UilGHG85Ed1HVyRaBq8y2iGFE9ByXhmBDrTHcQ3muVoSnJt4oB9AZhpoD7tmUxIH8TY55yytUIAT3hdKack3azk5/IRTxwGDe9pYJ3ttb0yq/MBilmRXBVJBOUtt4iHTJc2S12Y8ecMYPdSTTX/zHY23ARUg6fDkOYm9WGRwoRHefANdX4D8fWCfmMcMkXUhjyZPqRTH3muDE1S+lIOVywqy2bIwbjTyhIheBUgLvusSNGxFbcHacGFdji8/6w7epG3rXhcwXU3+PpDdrbustab7tjv5R1sPB43WbhfBuo6hdiQj3xsljbJd2alfdKeTjeA8xzui9ogXtCG5FxPgoA+m5eJWpp7QxEv8b1pnDhtsy5hKJCQWyC3Jn/RVcn0cb7WGiFd3DT6th+oset+eZtxETl8Sf2/ZPoB6buskcuNweNk6kx7o4UMmrsakEzSY7T0QvAG31/InyeFkWKXbapS1RXtJb/P9knM4BbUfIg2x9h1XHnN3kN565i23UjTwubKT+JvYpEWxHoXe3t3CGnklJoTx7DuEtsszBPkUz+zLnJyxW4VC+4AwJCwbMKV1dLvJe7k/7irNMOg32nLyJ1Q4fS3T91EaLtFqnenLL6gCf9jDAoGjBLKPHbpVzhSyGBZ0yG6bg4N/X4EV4/qQthKgm2iJZfLQx98FW6gg2+Hg+Xai10OJ4Wr0r2wA8CK07+E1irOqXnpOlS0suHqFyf3iqlCkBQwhoe6Xs6Kn1gjE2Ry6hZT6D0MqnEwn/loQMP8XRK+79rVDIh+TvJXoKaTVuPj0d5ykGVgcF4KSBOpN3l6LzCmLFLJ/3SyleoUkqwxonS4+ibtnBQy6/JWrB8u6pMQ==
+  thanksletter:accessUserSecrets:
+    jun:
+      email:
+        secure: v1:AwvxEOs3+KvfWaKY:h67vn3mlTTjTmU3atKzv7bqGdjkQHXAz4OkETt6wAvRjQ+65
+    gjune6723:
+      email:
+        secure: v1:w9SzS6XlwvuYXq0F:TMVThXJ8ZK94Z4VqLjk+8c+YED40ZZpeYqtb0bW0HcfD0RA=
+    ernie971009:
+      email:
+        secure: v1:vfOzAwllKOyLOhGI:TxfmZMrYlWmcHElExazuRfwg/jU8QzMi2DY9rvKK4WBvqY/bHw==
 encryptionsalt: v1:LYQQQIwtLUA=:v1:xNcqQciK/QR62BLc:68kDMeDEoaMJ7Nw4DlWon6IWDjlXOA==

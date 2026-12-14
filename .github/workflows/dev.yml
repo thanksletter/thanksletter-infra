@@ -30,7 +30,7 @@ jobs:
           node-version: 22
           cache: npm
       - name: Install
-        run: npm ci
+        run: npm ci --ignore-scripts
       - name: Test Coverage
         run: |
           npm run test:coverage --workspace packages/components
