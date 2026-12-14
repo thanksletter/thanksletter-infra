@@ -35,7 +35,7 @@ const LOAD_BALANCERS = parseLoadBalancersSpec({
 
 function environmentsWith(dns: Record<string, unknown>) {
   return parseEnvironmentsSpec({
-    dev: { dns: { zoneName: "thanksletter.com", loadBalancer: "public", records: ["dev.thanksletter.com"], ...dns } },
+    dev: { dns: [{ zoneName: "thanksletter.com", loadBalancer: "public", records: ["dev.thanksletter.com"], ...dns }] },
   });
 }
 
@@ -51,6 +51,20 @@ describe("CloudFront 배포 설정", () => {
       const distributions = parseDistributionsSpec({ web: DISTRIBUTION });
 
       assert.deepEqual(distributions.web, { ...DISTRIBUTION, protect: false });
+    });
+  });
+
+  describe("캐시 경로를 지정하지 않으면", () => {
+    it("모든 경로를 캐시하지 않도록 빈 목록으로 읽는다.", () => {
+      const withoutCachedPaths = {
+        loadBalancer: DISTRIBUTION.loadBalancer,
+        originDomain: DISTRIBUTION.originDomain,
+        priceClass: DISTRIBUTION.priceClass,
+      };
+
+      const distributions = parseDistributionsSpec({ web: withoutCachedPaths });
+
+      assert.deepEqual(distributions.web.cachedPaths, []);
     });
   });
 
@@ -186,6 +200,21 @@ describe("CloudFront 배포 참조 검증", () => {
     });
   });
 
+  describe("한 환경의 여러 DNS 설정이 각각 다른 배포를 가리키면", () => {
+    it("배포마다 자기 레코드만 별칭으로 사용한다.", () => {
+      const environments = parseEnvironmentsSpec({
+        dev: {
+          dns: [
+            { zoneName: "thanksletter.com", loadBalancer: "public", distribution: "web", records: ["dev.thanksletter.com"] },
+            { zoneName: "thanksletter.com", loadBalancer: "public", distribution: "api", records: ["api-dev.thanksletter.com"] },
+          ],
+        },
+      });
+
+      assert.deepEqual(distributionAliases(environments, "api"), ["api-dev.thanksletter.com"]);
+    });
+  });
+
   describe("환경 DNS가 없는 배포를 가리키면", () => {
     it("오류가 발생한다.", () => {
       const distributions = parseDistributionsSpec({ web: DISTRIBUTION });
@@ -196,7 +225,7 @@ describe("CloudFront 배포 참조 검증", () => {
             ...REFERENCES,
             environments: environmentsWith({ distribution: "admin" }),
           }),
-        /environments\.dev\.dns\.distribution: admin 배포가 없습니다/,
+        /environments\.dev\.dns\[0\]\.distribution: admin 배포가 없습니다/,
       );
     });
   });

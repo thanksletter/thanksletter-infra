@@ -98,6 +98,7 @@ export interface MemoryReferences {
 
 export function validateMemoriesSpec(specs: MemoriesSpec, references: MemoryReferences, path = "memories"): void {
   const errors = new ConfigErrors();
+  const clientOwners = new Map<string, string>();
   for (const [name, spec] of Object.entries(specs)) {
     const at = `${path}.${name}`;
     const group = references.network.subnetGroups.find((g) => g.name === spec.subnetGroup);
@@ -115,6 +116,11 @@ export function validateMemoriesSpec(specs: MemoriesSpec, references: MemoryRefe
       if (!(client in references.services)) {
         errors.add(`${at}.${MEMORY_KEY.clients}: ${client} 서비스가 없습니다.`);
       }
+      const owner = clientOwners.get(client);
+      if (owner !== undefined) {
+        errors.add(`${at}.${MEMORY_KEY.clients}: ${client} 서비스는 ${owner} 메모리 저장소에 이미 연결되어 있습니다.`);
+      }
+      clientOwners.set(client, name);
     }
   }
   errors.throwIfAny(ERROR_TITLE);

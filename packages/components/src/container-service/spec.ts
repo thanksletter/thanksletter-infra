@@ -8,6 +8,9 @@ export interface ServiceEnvironmentSpec {
 
 export type ServiceEnvironmentsSpec = ReadonlyMap<Env, ServiceEnvironmentSpec>;
 
+export const DEPLOYMENT_STRATEGIES = ["rolling", "blueGreen"] as const;
+export type DeploymentStrategy = (typeof DEPLOYMENT_STRATEGIES)[number];
+
 export interface ServiceSpec {
   repository: string;
   loadBalancer: string;
@@ -16,6 +19,9 @@ export interface ServiceSpec {
   cpu: number;
   memory: number;
   logRetentionDays: number;
+  deploymentStrategy: DeploymentStrategy;
+  bakeTimeMinutes: number;
+  secretVariables: string[];
   environments: ServiceEnvironmentsSpec;
   protect: boolean;
 }

@@ -200,6 +200,20 @@ describe("메모리 저장소 설정", () => {
       });
     });
 
+    describe("한 서비스를 두 메모리 저장소에 연결하면", () => {
+      it("오류가 발생한다.", () => {
+        const memories = parseMemoriesSpec({
+          main: { ...MEMORY, clients: ["api"] },
+          session: { ...MEMORY, clients: ["api"] },
+        });
+
+        assert.throws(
+          () => validateMemoriesSpec(memories, REFERENCES),
+          /memories\.session\.clients: api 서비스는 main 메모리 저장소에 이미 연결되어 있습니다/,
+        );
+      });
+    });
+
     describe("없는 서비스를 접근 대상으로 지정하면", () => {
       it("오류가 발생한다.", () => {
         const memories = parseMemoriesSpec({ main: { ...MEMORY, clients: ["admin"] } });

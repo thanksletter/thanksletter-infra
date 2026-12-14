@@ -71,11 +71,14 @@ const REPOSITORIES = parseRepositoriesSpec({
 
 const ENVIRONMENTS = parseEnvironmentsSpec({
   dev: {
-    dns: {
-      zoneName: "thanksletter.com",
-      loadBalancer: "public",
-      records: ["dev.thanksletter.com", "admin.thanksletter.com", "admin.dev.thanksletter.com"],
-    },
+    dns: [
+      {
+        zoneName: "thanksletter.com",
+        loadBalancer: "public",
+        records: ["dev.thanksletter.com", "admin.thanksletter.com", "admin.dev.thanksletter.com"],
+      },
+      { zoneName: "thanksletter.com", loadBalancer: "public", records: ["api-dev.thanksletter.com"] },
+    ],
   },
   prod: {},
 });
@@ -92,6 +95,9 @@ const REFERENCES: ServiceReferences = {
 const PARSED: ServiceSpec = {
   ...SERVICE,
   logRetentionDays: 7,
+  deploymentStrategy: "rolling",
+  bakeTimeMinutes: 5,
+  secretVariables: [],
   environments: new Map([["dev", DEV]]),
   protect: false,
 };
@@ -110,6 +116,54 @@ describe("컨테이너 서비스 설정", () => {
       const services = parseServicesSpec({ web: SERVICE });
 
       assert.deepEqual(services, { web: PARSED });
+    });
+  });
+
+  describe("블루/그린 배포와 비밀 환경 변수를 지정하면", () => {
+    it("지정한 배포 방식과 변수 이름을 읽는다.", () => {
+      const services = parseServicesSpec({
+        web: { ...SERVICE, deploymentStrategy: "blueGreen", bakeTimeMinutes: 10, secretVariables: ["ENCRYPTION_SALT"] },
+      });
+
+      assert.deepEqual(services, {
+        web: { ...PARSED, deploymentStrategy: "blueGreen", bakeTimeMinutes: 10, secretVariables: ["ENCRYPTION_SALT"] },
+      });
+    });
+  });
+
+  describe("지원하지 않는 배포 방식을 지정하면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => parseServicesSpec({ web: { ...SERVICE, deploymentStrategy: "canary" } }),
+        /services\.web\.deploymentStrategy: rolling, blueGreen 중 하나여야 합니다/,
+      );
+    });
+  });
+
+  describe("비밀 환경 변수 이름이 대문자 형식이 아니면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => parseServicesSpec({ web: { ...SERVICE, secretVariables: ["encryption-salt"] } }),
+        /services\.web\.secretVariables\[0\]: encryption-salt 는 영문 대문자, 숫자, 밑줄로 된 환경 변수 이름이어야 합니다/,
+      );
+    });
+  });
+
+  describe("서비스가 직접 지정하는 환경 변수를 비밀 환경 변수로 지정하면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => parseServicesSpec({ web: { ...SERVICE, secretVariables: ["PORT"] } }),
+        /services\.web\.secretVariables\[0\]: PORT 는 서비스가 직접 지정하는 환경 변수입니다/,
+      );
+    });
+  });
+
+  describe("비밀 환경 변수가 중복되면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => parseServicesSpec({ web: { ...SERVICE, secretVariables: ["ENCRYPTION_SALT", "ENCRYPTION_SALT"] } }),
+        /services\.web\.secretVariables: 중복된 환경 변수가 있습니다/,
+      );
     });
   });
 
@@ -363,6 +417,17 @@ describe("컨테이너 서비스 참조 검증", () => {
         () => validateServicesSpec({ web }, REFERENCES),
         /services\.web\.environments\.dev\.hosts: thanksletter\.com 는 dev 환경의 DNS 레코드가 아닙니다/,
       );
+    });
+  });
+
+  describe("호스트가 환경의 두 번째 DNS 설정에 있으면", () => {
+    it("오류 없이 통과한다.", () => {
+      const api: ServiceSpec = {
+        ...PARSED,
+        environments: new Map([["dev", { ...DEV, hosts: ["api-dev.thanksletter.com"], listenerPriority: 300 }]]),
+      };
+
+      assert.doesNotThrow(() => validateServicesSpec({ web: PARSED, api }, REFERENCES));
     });
   });
 
