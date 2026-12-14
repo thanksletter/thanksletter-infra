@@ -14,12 +14,17 @@ const VPC_ENDPOINT_TYPE = "aws:ec2/vpcEndpoint:VpcEndpoint";
 const RANDOM_PASSWORD_TYPE = "random:index/randomPassword:RandomPassword";
 const SECRET_VERSION_TYPE = "aws:secretsmanager/secretVersion:SecretVersion";
 const ARTIFACT_BUCKET_ARN = "arn:aws:s3:::thanksletter-artifacts";
+const INSTANCE_TYPE = "aws:ec2/instance:Instance";
+const PRIVATE_IP = "10.0.41.10";
 
 function useMemoryMocks(): Promise<ResourceRecorder> {
   return recordPulumiMocks({
     state: (type, name) => {
       if (type === VPC_ENDPOINT_TYPE) {
         return { dnsEntries: [{ dnsName: `${name}.secretsmanager.ap-northeast-2.vpce.amazonaws.com` }], prefixListId: "pl-s3" };
+      }
+      if (type === INSTANCE_TYPE) {
+        return { privateIp: PRIVATE_IP };
       }
       return type === SECRET_VERSION_TYPE ? { versionId: `${name}-version` } : {};
     },
@@ -151,6 +156,33 @@ describe("메모리 저장소 서버", () => {
 
         assert.equal(volume.deleteOnTermination, false);
       });
+    });
+  });
+
+  describe("접속 주소", () => {
+    it("환경마다 암호화 파라미터로 보관한다.", async () => {
+      const server = new MemoryServer("memory-connection", ARGS);
+      const { dev, prod } = server.connectionParameters;
+      assert.ok(dev && prod);
+
+      const parameters = await Promise.all(
+        [dev, prod].map(async (parameter) => ({ name: await valueOf(parameter.name), type: await valueOf(parameter.type) })),
+      );
+
+      assert.deepEqual(parameters, [
+        { name: "/thanksletter-redis-main/dev/connection", type: "SecureString" },
+        { name: "/thanksletter-redis-main/prod/connection", type: "SecureString" },
+      ]);
+    });
+
+    it("인스턴스 사설 IP와 환경별 포트를 기록한다.", async () => {
+      const server = new MemoryServer("memory-connection-value", ARGS);
+      const prod = server.connectionParameters.prod;
+      assert.ok(prod);
+
+      const value = await valueOf(prod.value);
+
+      assert.deepEqual(JSON.parse(value), { host: PRIVATE_IP, port: 16380 });
     });
   });
 

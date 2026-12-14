@@ -1,7 +1,12 @@
 import * as aws from "@pulumi/aws";
 import * as pulumi from "@pulumi/pulumi";
 import {
+  AccessAttributes,
+  AccessGroup,
+  type AccessUserSecretsSpec,
+  AccessUser,
   AliasRecords,
+  Bastion,
   Bucket,
   MemoryServer,
   type MemorySecretsSpec,
@@ -290,6 +295,39 @@ function ecsDeployTargets(spec: EcsDeploySpec | null): EcsDeployTargets | null {
     executionRoleArns: targets.map((service) => service.executionRoleArn),
   };
 }
+const bastions = new Map(
+  Object.entries(config.bastions).map(([key, spec]) => [
+    key,
+    new Bastion(resourceName(`bastion-${key}`), {
+      ...spec,
+      name: resourceName(`bastion-${key}`),
+      amiId: memoryAmiId,
+      vpcId: network.vpcId,
+      subnetId: network.subnetIdIn(spec.subnetGroup, spec.az),
+    }),
+  ]),
+);
+
+for (const [key, spec] of Object.entries(config.bastions)) {
+  const bastion = bastions.get(key);
+  for (const memoryKey of spec.memories) {
+    const memory = memories.get(memoryKey);
+    for (const env of config.memories[memoryKey].environments) {
+      if (bastion !== undefined && memory !== undefined) {
+        memory.allowClient(env, `bastion-${key}`, bastion.securityGroupId);
+      }
+    }
+  }
+}
+
+function requireBastion(key: string): Bastion {
+  const bastion = bastions.get(key);
+  if (bastion === undefined) {
+    throw new Error(`${key} bastion이 없습니다.`);
+  }
+  return bastion;
+}
+
 function requireDatabaseSecret(secrets: DatabaseSecretsSpec, key: string): DatabaseSecretsSpec[string] {
   const secret = secrets[key];
   if (secret === undefined) {
@@ -308,9 +346,14 @@ const databases = new Map(
         identifier: resourceName(key),
         vpcId: network.vpcId,
         subnetIds: Object.values(network.subnetIds[spec.subnetGroup]),
-        clientSecurityGroupIds: spec.clients.flatMap((client) =>
-          [...config.services[client].environments.keys()].map((env) => requireService(client, env).securityGroupId),
-        ),
+        clientSecurityGroupIds: [
+          ...spec.clients.flatMap((client) =>
+            [...config.services[client].environments.keys()].map((env) => requireService(client, env).securityGroupId),
+          ),
+          ...Object.entries(config.bastions)
+            .filter(([, bastion]) => bastion.databases.includes(key))
+            .map(([bastion]) => requireBastion(bastion).securityGroupId),
+        ],
         port: secret.port,
         masterUsername: secret.masterUsername,
         backupWindow: secret.backupWindow,
@@ -318,6 +361,82 @@ const databases = new Map(
       }),
     ] as const;
   }),
+);
+
+const ssoInstance = aws.ssoadmin.getInstancesOutput();
+const ssoInstanceArn = ssoInstance.arns.apply((arns) => arns[0]);
+const identityStoreId = ssoInstance.identityStoreIds.apply((ids) => ids[0]);
+const accountId = aws.getCallerIdentityOutput().accountId;
+
+function bastionMemoryTargets(keys: string[]): { secretArns: pulumi.Output<string>[]; parameterArns: pulumi.Output<string>[] } {
+  const targets = [...new Set(keys.flatMap((key) => config.bastions[key].memories))].flatMap((memoryKey) => {
+    const memory = memories.get(memoryKey);
+    return config.memories[memoryKey].environments.flatMap((env) => {
+      const secretArn = memory?.secretArns[env];
+      const parameter = memory?.connectionParameters[env];
+      return secretArn === undefined || parameter === undefined ? [] : [{ secretArn, parameterArn: parameter.arn }];
+    });
+  });
+  return {
+    secretArns: targets.map((target) => target.secretArn),
+    parameterArns: targets.map((target) => target.parameterArn),
+  };
+}
+
+const accessAttributes = new AccessAttributes(resourceName("sso-attributes"), { instanceArn: ssoInstanceArn });
+
+function bastionDatabaseResourceIds(keys: string[]): pulumi.Output<string>[] {
+  return [...new Set(keys.flatMap((key) => config.bastions[key].databases))]
+    .filter((databaseKey) => config.databases[databaseKey].iamAuthentication)
+    .flatMap((databaseKey) => {
+      const database = databases.get(databaseKey);
+      return database === undefined ? [] : [database.resourceId];
+    });
+}
+
+const accessGroups = new Map(
+  Object.entries(config.accessGroups).map(([key, spec]) => [
+    key,
+    new AccessGroup(resourceName(`access-${key}`), {
+      ...spec,
+      name: resourceName(key),
+      region,
+      instanceArn: ssoInstanceArn,
+      identityStoreId,
+      accountId,
+      bastionInstanceArns: spec.bastions.map((bastion) => requireBastion(bastion).instanceArn),
+      ...bastionMemoryTargets(spec.bastions),
+      databaseResourceIds: bastionDatabaseResourceIds(spec.bastions),
+    }, { dependsOn: [accessAttributes] }),
+  ]),
+);
+
+function requireAccessGroup(key: string): AccessGroup {
+  const group = accessGroups.get(key);
+  if (group === undefined) {
+    throw new Error(`${key} 접근 그룹이 없습니다.`);
+  }
+  return group;
+}
+
+function requireAccessUserSecret(secrets: AccessUserSecretsSpec, key: string): AccessUserSecretsSpec[string] {
+  const secret = secrets[key];
+  if (secret === undefined) {
+    throw new Error(`${key} 사용자의 비밀 설정이 없습니다.`);
+  }
+  return secret;
+}
+
+const accessUsers = new Map(
+  Object.entries(config.accessUsers).map(([key, spec]) => [
+    key,
+    new AccessUser(resourceName(`user-${key}`), {
+      userName: key,
+      identityStoreId,
+      groupIds: spec.groups.map((group) => requireAccessGroup(group).groupId),
+      profile: config.accessUserSecrets.apply((secrets) => requireAccessUserSecret(secrets, key)),
+    }),
+  ]),
 );
 
 const githubOidcProvider = new GithubOidcProvider(resourceName("github-oidc"), {
@@ -393,4 +512,7 @@ export const memoryEndpoints = pulumi.secret(
 );
 export const memorySecretArns = pulumi.secret(
   Object.fromEntries([...memories].map(([key, memory]) => [key, memory.secretArns])),
+);
+export const accessUserIds = pulumi.secret(
+  Object.fromEntries([...accessUsers].map(([key, user]) => [key, user.user.userId])),
 );

@@ -27,6 +27,8 @@ const ARGS: DatabaseArgs = {
   masterUsername: "tl_admin",
   backupWindow: "20:30-21:30",
   maintenanceWindow: "wed:22:00-wed:23:00",
+  iamAuthentication: false,
+  applyImmediately: false,
   protect: false,
 };
 
@@ -71,6 +73,18 @@ describe("데이터베이스", () => {
       const { instance } = await createDatabase("db-class");
 
       assert.equal(instance.instanceClass, "db.t4g.micro");
+    });
+
+    it("IAM 인증을 켜면 RDS IAM 인증을 활성화한다.", async () => {
+      const { instance } = await createDatabase("db-iam", { ...ARGS, iamAuthentication: true });
+
+      assert.equal(instance.iamDatabaseAuthenticationEnabled, true);
+    });
+
+    it("즉시 적용을 켜면 변경을 유지 관리 시간까지 미루지 않는다.", async () => {
+      const { instance } = await createDatabase("db-apply", { ...ARGS, applyImmediately: true });
+
+      assert.equal(instance.applyImmediately, true);
     });
 
     it("gp3 저장 공간을 사용한다.", async () => {
