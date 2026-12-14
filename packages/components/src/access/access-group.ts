@@ -27,7 +27,25 @@ export function sessionDuration(hours: number): string {
   return `PT${hours}H`;
 }
 
-export function bastionAccessPolicyDocument(region: string, instanceArns: string[]): BastionAccessPolicyDocument {
+export interface BastionTargets {
+  instanceArns: string[];
+  secretArns: string[];
+  parameterArns: string[];
+}
+
+function readStatements(targets: BastionTargets): BastionAccessPolicyStatement[] {
+  return [
+    ...(targets.secretArns.length > 0
+      ? [{ Effect: "Allow" as const, Action: ["secretsmanager:GetSecretValue"], Resource: targets.secretArns }]
+      : []),
+    ...(targets.parameterArns.length > 0
+      ? [{ Effect: "Allow" as const, Action: ["ssm:GetParameter"], Resource: targets.parameterArns }]
+      : []),
+  ];
+}
+
+export function bastionAccessPolicyDocument(region: string, targets: BastionTargets): BastionAccessPolicyDocument {
+  const { instanceArns } = targets;
   return {
     Version: "2012-10-17",
     Statement: [
@@ -54,6 +72,7 @@ export function bastionAccessPolicyDocument(region: string, instanceArns: string
         Action: ["ec2:DescribeInstances", "rds:DescribeDBInstances"],
         Resource: "*",
       },
+      ...readStatements(targets),
     ],
   };
 }
@@ -65,6 +84,8 @@ export interface AccessGroupArgs extends Omit<AccessGroupSpec, "bastions"> {
   identityStoreId: pulumi.Input<string>;
   accountId: pulumi.Input<string>;
   bastionInstanceArns: pulumi.Input<string>[];
+  secretArns: pulumi.Input<string>[];
+  parameterArns: pulumi.Input<string>[];
 }
 
 export class AccessGroup extends pulumi.ComponentResource {
@@ -106,8 +127,10 @@ export class AccessGroup extends pulumi.ComponentResource {
         instanceArn: args.instanceArn,
         permissionSetArn: this.permissionSet.arn,
         inlinePolicy: pulumi
-          .all(args.bastionInstanceArns)
-          .apply((arns) => JSON.stringify(bastionAccessPolicyDocument(args.region, arns))),
+          .all([pulumi.all(args.bastionInstanceArns), pulumi.all(args.secretArns), pulumi.all(args.parameterArns)])
+          .apply(([instanceArns, secretArns, parameterArns]) =>
+            JSON.stringify(bastionAccessPolicyDocument(args.region, { instanceArns, secretArns, parameterArns })),
+          ),
       },
       child,
     );

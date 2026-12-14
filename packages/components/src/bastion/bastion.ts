@@ -15,7 +15,7 @@ const STANDARD_CPU_CREDITS = "standard";
 const STOP_ON_SHUTDOWN = "stop";
 const IGNORED_INSTANCE_CHANGES = ["ami"];
 
-export interface BastionArgs extends Omit<BastionSpec, "subnetGroup" | "az" | "databases"> {
+export interface BastionArgs extends Omit<BastionSpec, "subnetGroup" | "az" | "databases" | "memories"> {
   name: string;
   amiId: pulumi.Input<string>;
   vpcId: pulumi.Input<string>;

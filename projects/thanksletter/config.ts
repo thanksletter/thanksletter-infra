@@ -61,7 +61,7 @@ export function loadThanksletterConfig() {
   const memories = parseMemoriesSpec(config.requireObject("memories"));
   validateMemoriesSpec(memories, { network, services, buckets });
   const bastions = parseBastionsSpec(config.requireObject("bastions"));
-  validateBastionsSpec(bastions, { network, databases });
+  validateBastionsSpec(bastions, { network, databases, memories });
   const accessGroups = parseAccessGroupsSpec(config.requireObject("accessGroups"));
   validateAccessGroupsSpec(accessGroups, bastions);
   const accessUsers = parseAccessUsersSpec(config.requireObject("accessUsers"));

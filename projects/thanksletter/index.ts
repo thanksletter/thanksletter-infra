@@ -307,6 +307,18 @@ const bastions = new Map(
   ]),
 );
 
+for (const [key, spec] of Object.entries(config.bastions)) {
+  const bastion = bastions.get(key);
+  for (const memoryKey of spec.memories) {
+    const memory = memories.get(memoryKey);
+    for (const env of config.memories[memoryKey].environments) {
+      if (bastion !== undefined && memory !== undefined) {
+        memory.allowClient(env, `bastion-${key}`, bastion.securityGroupId);
+      }
+    }
+  }
+}
+
 function requireBastion(key: string): Bastion {
   const bastion = bastions.get(key);
   if (bastion === undefined) {
@@ -355,6 +367,21 @@ const ssoInstanceArn = ssoInstance.arns.apply((arns) => arns[0]);
 const identityStoreId = ssoInstance.identityStoreIds.apply((ids) => ids[0]);
 const accountId = aws.getCallerIdentityOutput().accountId;
 
+function bastionMemoryTargets(keys: string[]): { secretArns: pulumi.Output<string>[]; parameterArns: pulumi.Output<string>[] } {
+  const targets = [...new Set(keys.flatMap((key) => config.bastions[key].memories))].flatMap((memoryKey) => {
+    const memory = memories.get(memoryKey);
+    return config.memories[memoryKey].environments.flatMap((env) => {
+      const secretArn = memory?.secretArns[env];
+      const parameter = memory?.connectionParameters[env];
+      return secretArn === undefined || parameter === undefined ? [] : [{ secretArn, parameterArn: parameter.arn }];
+    });
+  });
+  return {
+    secretArns: targets.map((target) => target.secretArn),
+    parameterArns: targets.map((target) => target.parameterArn),
+  };
+}
+
 const accessGroups = new Map(
   Object.entries(config.accessGroups).map(([key, spec]) => [
     key,
@@ -366,6 +393,7 @@ const accessGroups = new Map(
       identityStoreId,
       accountId,
       bastionInstanceArns: spec.bastions.map((bastion) => requireBastion(bastion).instanceArn),
+      ...bastionMemoryTargets(spec.bastions),
     }),
   ]),
 );
@@ -386,14 +414,17 @@ function requireAccessUserSecret(secrets: AccessUserSecretsSpec, key: string): A
   return secret;
 }
 
-for (const [key, spec] of Object.entries(config.accessUsers)) {
-  new AccessUser(resourceName(`user-${key}`), {
-    userName: key,
-    identityStoreId,
-    groupIds: spec.groups.map((group) => requireAccessGroup(group).groupId),
-    profile: config.accessUserSecrets.apply((secrets) => requireAccessUserSecret(secrets, key)),
-  });
-}
+const accessUsers = new Map(
+  Object.entries(config.accessUsers).map(([key, spec]) => [
+    key,
+    new AccessUser(resourceName(`user-${key}`), {
+      userName: key,
+      identityStoreId,
+      groupIds: spec.groups.map((group) => requireAccessGroup(group).groupId),
+      profile: config.accessUserSecrets.apply((secrets) => requireAccessUserSecret(secrets, key)),
+    }),
+  ]),
+);
 
 const githubOidcProvider = new GithubOidcProvider(resourceName("github-oidc"), {
   protect: Object.values(config.githubActionsRoles).some((spec) => spec.protect),
@@ -468,4 +499,7 @@ export const memoryEndpoints = pulumi.secret(
 );
 export const memorySecretArns = pulumi.secret(
   Object.fromEntries([...memories].map(([key, memory]) => [key, memory.secretArns])),
+);
+export const accessUserIds = pulumi.secret(
+  Object.fromEntries([...accessUsers].map(([key, user]) => [key, user.user.userId])),
 );

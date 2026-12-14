@@ -344,6 +344,8 @@ config:
       volumeSize: 8
       databases:
         - main
+      memories:
+        - main
       protect: false
   thanksletter:accessGroups:
     db-access:

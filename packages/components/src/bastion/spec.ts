@@ -4,6 +4,7 @@ export interface BastionSpec {
   az: string;
   volumeSize: number;
   databases: string[];
+  memories: string[];
   protect: boolean;
 }
 

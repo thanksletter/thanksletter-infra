@@ -24,6 +24,16 @@ const SECRET_RECOVERY_DAYS = 30;
 const PASSWORD_LENGTH = 40;
 const DEFAULT_PASSWORD_VERSION = 1;
 const IGNORED_INSTANCE_CHANGES = ["ami"];
+const SECURE_STRING = "SecureString";
+
+export interface MemoryConnection {
+  host: string;
+  port: number;
+}
+
+export function connectionParameterName(name: string, env: Env): string {
+  return `/${name}/${env}/connection`;
+}
 
 export interface InstanceRoleTrustPolicyDocument {
   Version: "2012-10-17";
@@ -127,6 +137,7 @@ export class MemoryServer extends pulumi.ComponentResource {
   readonly endpoint: pulumi.Output<string>;
   readonly secretArns: Partial<Record<Env, pulumi.Output<string>>>;
   readonly secretVersionIds: Partial<Record<Env, pulumi.Output<string>>>;
+  readonly connectionParameters: Partial<Record<Env, aws.ssm.Parameter>>;
   private readonly resourceName: string;
   private readonly settings: pulumi.Output<MemorySecretSpec>;
 
@@ -350,6 +361,24 @@ export class MemoryServer extends pulumi.ComponentResource {
     this.endpoint = this.instance.privateIp;
     this.secretArns = Object.fromEntries(secrets.map(([env, secret]) => [env, secret.arn]));
     this.secretVersionIds = Object.fromEntries(versions.map(([env, version]) => [env, version.versionId]));
+    this.connectionParameters = Object.fromEntries(
+      args.environments.map((env) => [
+        env,
+        new aws.ssm.Parameter(
+          `${name}-${env}-connection`,
+          {
+            name: connectionParameterName(args.name, env),
+            description: `${args.name} ${env} 접속 주소`,
+            type: SECURE_STRING,
+            value: pulumi
+              .all([this.endpoint, this.port(env)])
+              .apply(([host, port]) => JSON.stringify({ host, port } satisfies MemoryConnection)),
+            tags: { Name: `${args.name}-${env}-connection` },
+          },
+          child,
+        ),
+      ]),
+    );
     this.registerOutputs({
       securityGroupId: this.securityGroupId,
       endpoint: this.endpoint,
