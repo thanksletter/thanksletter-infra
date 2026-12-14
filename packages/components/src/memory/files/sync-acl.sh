@@ -19,13 +19,13 @@ sync_environment() {
     set +a
     local previous content
     content=$(acl_content) || return 1
-    previous=$(cat "$env_dir/users.acl") || return 1
+    previous=$(cat "$env_dir/config/users.acl") || return 1
     if [[ "$content" == "$previous" ]]; then
       return 0
     fi
-    printf '%s\n' "$content" >"$env_dir/users.acl" || return 1
+    printf '%s\n' "$content" >"$env_dir/config/users.acl" || return 1
     if ! reload_acl; then
-      printf '%s\n' "$previous" >"$env_dir/users.acl"
+      printf '%s\n' "$previous" >"$env_dir/config/users.acl"
       return 1
     fi
   )

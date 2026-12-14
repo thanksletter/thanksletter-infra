@@ -29,7 +29,7 @@ write_acl() {
   local env_dir="$1"
   local content
   content=$(acl_content)
-  printf '%s\n' "$content" >"$env_dir/users.acl"
+  printf '%s\n' "$content" >"$env_dir/config/users.acl"
 }
 
 reload_acl() {
