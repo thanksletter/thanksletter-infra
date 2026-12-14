@@ -3,7 +3,7 @@ import { coversHost } from "../container-service";
 import { belongsToZone, normalizeDomain } from "../domain";
 import type { EnvironmentsSpec } from "../environment";
 import type { LoadBalancersSpec } from "../load-balancer";
-import { ConfigErrors, FieldReader, readNamedEntries } from "../validation";
+import { ConfigErrors, FieldReader, parseNamedSpecs } from "../validation";
 import {
   type DistributionSecretSpec,
   type DistributionSecretsSpec,
@@ -54,23 +54,13 @@ function parseCachedPaths(reader: FieldReader): string[] {
 }
 
 export function parseDistributionsSpec(value: unknown, path = "distributions"): DistributionsSpec {
-  const errors = new ConfigErrors();
-  const specs: DistributionsSpec = {};
-  for (const [name, entry] of readNamedEntries(value, path, errors)) {
-    const reader = FieldReader.of(entry, `${path}.${name}`, DISTRIBUTION_KEYS, errors);
-    if (reader === null) {
-      continue;
-    }
-    specs[name] = {
-      loadBalancer: reader.string(DISTRIBUTION_KEY.loadBalancer),
-      originDomain: normalizeDomain(reader.string(DISTRIBUTION_KEY.originDomain)),
-      cachedPaths: parseCachedPaths(reader),
-      priceClass: reader.oneOf(DISTRIBUTION_KEY.priceClass, PRICE_CLASSES),
-      protect: reader.boolean(DISTRIBUTION_KEY.protect, DEFAULT_PROTECT),
-    };
-  }
-  errors.throwIfAny(ERROR_TITLE);
-  return specs;
+  return parseNamedSpecs(value, path, DISTRIBUTION_KEYS, ERROR_TITLE, (reader) => ({
+    loadBalancer: reader.string(DISTRIBUTION_KEY.loadBalancer),
+    originDomain: normalizeDomain(reader.string(DISTRIBUTION_KEY.originDomain)),
+    cachedPaths: parseCachedPaths(reader),
+    priceClass: reader.oneOf(DISTRIBUTION_KEY.priceClass, PRICE_CLASSES),
+    protect: reader.boolean(DISTRIBUTION_KEY.protect, DEFAULT_PROTECT),
+  }));
 }
 
 export interface DistributionReferences {
@@ -160,21 +150,13 @@ export function validateDistributionsSpec(
 }
 
 export function parseDistributionSecretsSpec(value: unknown, path = "distributionSecrets"): DistributionSecretsSpec {
-  const errors = new ConfigErrors();
-  const specs: DistributionSecretsSpec = {};
-  for (const [name, entry] of readNamedEntries(value, path, errors)) {
-    const reader = FieldReader.of(entry, `${path}.${name}`, SECRET_KEYS, errors);
-    if (reader === null) {
-      continue;
-    }
+  return parseNamedSpecs(value, path, SECRET_KEYS, SECRET_ERROR_TITLE, (reader) => {
     const token = reader.string(SECRET_KEY.originVerifyToken);
     if (token !== "" && !ORIGIN_VERIFY_TOKEN_PATTERN.test(token)) {
-      errors.add(`${reader.at(SECRET_KEY.originVerifyToken)}: 영문과 숫자 32~128자여야 합니다.`);
+      reader.errors.add(`${reader.at(SECRET_KEY.originVerifyToken)}: 영문과 숫자 32~128자여야 합니다.`);
     }
-    specs[name] = { originVerifyToken: token };
-  }
-  errors.throwIfAny(SECRET_ERROR_TITLE);
-  return specs;
+    return { originVerifyToken: token };
+  });
 }
 
 export function validateDistributionSecretsSpec(

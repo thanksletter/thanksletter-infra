@@ -34,6 +34,38 @@ export function readNamedEntries(
   return entries;
 }
 
+export function parseNamedSpecs<T>(
+  value: unknown,
+  path: string,
+  allowedKeys: readonly string[],
+  title: string,
+  parse: (reader: FieldReader, entry: Fields) => T,
+): Record<string, T> {
+  const errors = new ConfigErrors();
+  const specs: Record<string, T> = {};
+  for (const [name, entry] of readNamedEntries(value, path, errors)) {
+    const reader = FieldReader.of(entry, `${path}.${name}`, allowedKeys, errors);
+    if (reader !== null && isFields(entry)) {
+      specs[name] = parse(reader, entry);
+    }
+  }
+  errors.throwIfAny(title);
+  return specs;
+}
+
+const LOG_RETENTION_DAYS = [
+  1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653,
+];
+const LOG_RETENTION_RULE = { min: 0, max: Number.MAX_SAFE_INTEGER, fallback: 7 };
+
+export function readLogRetentionDays(reader: FieldReader, key: string): number {
+  const days = reader.integer(key, LOG_RETENTION_RULE);
+  if (!LOG_RETENTION_DAYS.includes(days)) {
+    reader.errors.add(`${reader.at(key)}: ${LOG_RETENTION_DAYS.join(", ")} 중 하나여야 합니다.`);
+  }
+  return days;
+}
+
 export class ConfigErrors {
   private readonly messages: string[] = [];
 

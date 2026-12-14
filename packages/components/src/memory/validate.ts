@@ -1,6 +1,6 @@
-import { LOG_RETENTION_DAYS, type ServicesSpec } from "../container-service";
+import type { ServicesSpec } from "../container-service";
 import type { NetworkSpec } from "../network";
-import { ConfigErrors, FieldReader, isFields, readNamedEntries } from "../validation";
+import { ConfigErrors, type FieldReader, isFields, parseNamedSpecs, readLogRetentionDays } from "../validation";
 import {
   MAX_MEMORY_POLICIES,
   type MemoriesSpec,
@@ -19,7 +19,6 @@ const VOLUME_SIZE = { min: 8, max: 64, fallback: 8 };
 const CONTAINER_MEMORY_MB = { min: 64, max: 131072, fallback: 64 };
 const SWAP_MB = { min: 0, max: 8192, fallback: 0 };
 const MEMORY_PORT = { min: 1024, max: 65535, fallback: 1024 };
-const ANY_DAYS = { min: 0, max: Number.MAX_SAFE_INTEGER, fallback: 7 };
 const OPTIONAL_LIST = 0;
 const OUTBOUND_EGRESS = "nat";
 const FORK_MEMORY_RATIO = 2;
@@ -55,34 +54,16 @@ function parseInstanceType(reader: FieldReader): string {
   return value;
 }
 
-function parseLogRetentionDays(reader: FieldReader): number {
-  const days = reader.integer(MEMORY_KEY.logRetentionDays, ANY_DAYS);
-  if (!LOG_RETENTION_DAYS.includes(days)) {
-    reader.errors.add(`${reader.at(MEMORY_KEY.logRetentionDays)}: ${LOG_RETENTION_DAYS.join(", ")} 중 하나여야 합니다.`);
-  }
-  return days;
-}
-
 export function parseMemoriesSpec(value: unknown, path = "memories"): MemoriesSpec {
-  const errors = new ConfigErrors();
-  const specs: MemoriesSpec = {};
-  for (const [name, entry] of readNamedEntries(value, path, errors)) {
-    const reader = FieldReader.of(entry, `${path}.${name}`, MEMORY_KEYS, errors);
-    if (reader === null) {
-      continue;
-    }
-    specs[name] = {
-      instanceType: parseInstanceType(reader),
-      subnetGroup: reader.string(MEMORY_KEY.subnetGroup),
-      az: reader.string(MEMORY_KEY.az),
-      volumeSize: reader.integer(MEMORY_KEY.volumeSize, VOLUME_SIZE),
-      logRetentionDays: parseLogRetentionDays(reader),
-      clients: reader.stringList(MEMORY_KEY.clients, OPTIONAL_LIST),
-      protect: reader.boolean(MEMORY_KEY.protect, DEFAULT_PROTECT),
-    };
-  }
-  errors.throwIfAny(ERROR_TITLE);
-  return specs;
+  return parseNamedSpecs(value, path, MEMORY_KEYS, ERROR_TITLE, (reader) => ({
+    instanceType: parseInstanceType(reader),
+    subnetGroup: reader.string(MEMORY_KEY.subnetGroup),
+    az: reader.string(MEMORY_KEY.az),
+    volumeSize: reader.integer(MEMORY_KEY.volumeSize, VOLUME_SIZE),
+    logRetentionDays: readLogRetentionDays(reader, MEMORY_KEY.logRetentionDays),
+    clients: reader.stringList(MEMORY_KEY.clients, OPTIONAL_LIST),
+    protect: reader.boolean(MEMORY_KEY.protect, DEFAULT_PROTECT),
+  }));
 }
 
 export interface MemoryReferences {
@@ -159,29 +140,21 @@ export function redisMaxMemoryMb(redisConfig: Record<string, string>): number {
 }
 
 export function parseMemorySecretsSpec(value: unknown, path = "memorySecrets"): MemorySecretsSpec {
-  const errors = new ConfigErrors();
-  const specs: MemorySecretsSpec = {};
-  for (const [name, entry] of readNamedEntries(value, path, errors)) {
-    const reader = FieldReader.of(entry, `${path}.${name}`, SECRET_KEYS, errors);
-    if (reader === null || !isFields(entry)) {
-      continue;
-    }
+  return parseNamedSpecs(value, path, SECRET_KEYS, SECRET_ERROR_TITLE, (reader, entry) => {
     const containerMemoryMb = requireInteger(reader, SECRET_KEY.containerMemoryMb, CONTAINER_MEMORY_MB);
     const redisConfig = parseRedisConfig(reader, entry[SECRET_KEY.redisConfig]);
     if (containerMemoryMb < redisMaxMemoryMb(redisConfig) * FORK_MEMORY_RATIO) {
-      errors.add(
+      reader.errors.add(
         `${reader.at(SECRET_KEY.containerMemoryMb)}: Redis 최대 메모리의 ${FORK_MEMORY_RATIO}배 이상이어야 합니다.`,
       );
     }
-    specs[name] = {
+    return {
       port: requireInteger(reader, SECRET_KEY.port, MEMORY_PORT),
       containerMemoryMb,
       swapMb: requireInteger(reader, SECRET_KEY.swapMb, SWAP_MB),
       redisConfig,
     };
-  }
-  errors.throwIfAny(SECRET_ERROR_TITLE);
-  return specs;
+  });
 }
 
 export function validateMemorySecretsSpec(

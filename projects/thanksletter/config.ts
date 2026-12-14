@@ -1,20 +1,5 @@
 import * as pulumi from "@pulumi/pulumi";
 import {
-  type BucketsSpec,
-  type MemorySecretsSpec,
-  type MemoriesSpec,
-  type CertificateSpec,
-  type ContainerPortsSpec,
-  type DatabaseSecretsSpec,
-  type DatabasesSpec,
-  type DistributionSecretsSpec,
-  type DistributionsSpec,
-  type EnvironmentsSpec,
-  type GithubActionsRolesSpec,
-  type LoadBalancersSpec,
-  type NetworkSpec,
-  type RepositoriesSpec,
-  type ServicesSpec,
   parseBucketsSpec,
   parseMemorySecretsSpec,
   parseMemoriesSpec,
@@ -41,31 +26,11 @@ import {
   validateEnvironmentsSpec,
   validateLoadBalancersSpec,
   validateServicesSpec,
-  type WebAclsSpec,
   parseWebAclsSpec,
   validateWebAclsSpec,
 } from "@thanksletter/components";
 
-export interface ThanksletterConfig {
-  network: NetworkSpec;
-  certificate: CertificateSpec;
-  loadBalancers: LoadBalancersSpec;
-  repositories: RepositoriesSpec;
-  buckets: BucketsSpec;
-  githubActionsRoles: GithubActionsRolesSpec;
-  environments: EnvironmentsSpec;
-  services: ServicesSpec;
-  containerPorts: pulumi.Output<ContainerPortsSpec>;
-  databases: DatabasesSpec;
-  databaseSecrets: pulumi.Output<DatabaseSecretsSpec>;
-  memories: MemoriesSpec;
-  memorySecrets: pulumi.Output<MemorySecretsSpec>;
-  distributions: DistributionsSpec;
-  distributionSecrets: pulumi.Output<DistributionSecretsSpec>;
-  webAcls: WebAclsSpec;
-}
-
-export function loadThanksletterConfig(): ThanksletterConfig {
+export function loadThanksletterConfig() {
   const config = new pulumi.Config();
   const network = parseNetworkSpec(config.requireObject("network"));
   const loadBalancers = parseLoadBalancersSpec(config.requireObject("loadBalancers"));

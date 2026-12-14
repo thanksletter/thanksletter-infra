@@ -58,7 +58,9 @@ interface HealthCheck {
   matcher: string;
 }
 
-type Created = { web: FargateService } & { [K in keyof typeof RESOURCE_TYPE]: MockInputs };
+type Created = { web: FargateService; options: Map<string, pulumi.CustomResourceOptions> } & {
+  [K in keyof typeof RESOURCE_TYPE]: MockInputs;
+};
 
 async function createService(
   name: string,
@@ -66,11 +68,24 @@ async function createService(
   opts?: pulumi.ComponentResourceOptions,
 ): Promise<Created> {
   const recorder = await recordPulumiMocks();
-  const web = new FargateService(name, args, opts);
+  const options = new Map<string, pulumi.CustomResourceOptions>();
+  const web = new FargateService(name, args, {
+    ...opts,
+    transformations: [
+      ...(opts?.transformations ?? []),
+      (resource) => {
+        if (resource.type.startsWith("aws:")) {
+          options.set(resource.type, resource.opts);
+        }
+        return undefined;
+      },
+    ],
+  });
   await recorder.settle();
   const inputsOf = (type: string): MockInputs => recorder.inputsOf(type)[0];
   return {
     web,
+    options,
     service: inputsOf(RESOURCE_TYPE.service),
     taskDefinition: inputsOf(RESOURCE_TYPE.taskDefinition),
     executionRole: inputsOf(RESOURCE_TYPE.executionRole),
@@ -196,20 +211,9 @@ describe("Fargate 서비스", () => {
     });
 
     it("작업 정의 변경은 무시하고 CI가 배포한 버전을 유지한다.", async () => {
-      const options = new Map<string, pulumi.CustomResourceOptions>();
+      const created = await createService("service-ignore", ARGS);
 
-      const created = await createService("service-ignore", ARGS, {
-        transformations: [
-          (resource) => {
-            if (resource.type.startsWith("aws:")) {
-              options.set(resource.type, resource.opts);
-            }
-            return undefined;
-          },
-        ],
-      });
-
-      assert.deepEqual(options.get("aws:ecs/service:Service")?.ignoreChanges, ["taskDefinition"]);
+      assert.deepEqual(created.options.get("aws:ecs/service:Service")?.ignoreChanges, ["taskDefinition"]);
     });
   });
 
@@ -421,73 +425,29 @@ describe("Fargate 서비스", () => {
 
   describe("삭제 보호를 활성화하면", () => {
     it("서비스에 삭제 보호를 적용한다.", async () => {
-      const options = new Map<string, pulumi.CustomResourceOptions>();
+      const created = await createService("protect-on-service", { ...ARGS, protect: true });
 
-      const created = await createService("protect-on-service", { ...ARGS, protect: true }, {
-        transformations: [
-          (resource) => {
-            if (resource.type.startsWith("aws:")) {
-              options.set(resource.type, resource.opts);
-            }
-            return undefined;
-          },
-        ],
-      });
-
-      assert.equal(options.get("aws:ecs/service:Service")?.protect, true);
+      assert.equal(created.options.get("aws:ecs/service:Service")?.protect, true);
     });
 
     it("로그 그룹에 삭제 보호를 적용한다.", async () => {
-      const options = new Map<string, pulumi.CustomResourceOptions>();
+      const created = await createService("protect-on-logs", { ...ARGS, protect: true });
 
-      const created = await createService("protect-on-logs", { ...ARGS, protect: true }, {
-        transformations: [
-          (resource) => {
-            if (resource.type.startsWith("aws:")) {
-              options.set(resource.type, resource.opts);
-            }
-            return undefined;
-          },
-        ],
-      });
-
-      assert.equal(options.get("aws:cloudwatch/logGroup:LogGroup")?.protect, true);
+      assert.equal(created.options.get("aws:cloudwatch/logGroup:LogGroup")?.protect, true);
     });
   });
 
   describe("삭제 보호를 비활성화하면", () => {
     it("서비스에 삭제 보호를 적용하지 않는다.", async () => {
-      const options = new Map<string, pulumi.CustomResourceOptions>();
+      const created = await createService("protect-off-service", ARGS);
 
-      const created = await createService("protect-off-service", ARGS, {
-        transformations: [
-          (resource) => {
-            if (resource.type.startsWith("aws:")) {
-              options.set(resource.type, resource.opts);
-            }
-            return undefined;
-          },
-        ],
-      });
-
-      assert.equal(options.get("aws:ecs/service:Service")?.protect, false);
+      assert.equal(created.options.get("aws:ecs/service:Service")?.protect, false);
     });
 
     it("로그 그룹에 삭제 보호를 적용하지 않는다.", async () => {
-      const options = new Map<string, pulumi.CustomResourceOptions>();
+      const created = await createService("protect-off-logs", ARGS);
 
-      const created = await createService("protect-off-logs", ARGS, {
-        transformations: [
-          (resource) => {
-            if (resource.type.startsWith("aws:")) {
-              options.set(resource.type, resource.opts);
-            }
-            return undefined;
-          },
-        ],
-      });
-
-      assert.equal(options.get("aws:cloudwatch/logGroup:LogGroup")?.protect, false);
+      assert.equal(created.options.get("aws:cloudwatch/logGroup:LogGroup")?.protect, false);
     });
   });
 });
