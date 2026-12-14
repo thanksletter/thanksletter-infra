@@ -4,6 +4,7 @@ export interface ServiceEnvironmentSpec {
   desiredCount: number;
   hosts: string[];
   listenerPriority: number;
+  buckets: string[];
   bakeTimeMinutes: number;
 }
 

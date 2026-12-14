@@ -262,12 +262,16 @@ config:
           hosts:
             - api-dev.thanksletter.com
           listenerPriority: 300
+          buckets:
+            - dev-note-photos
           bakeTimeMinutes: 1
         prod:
           desiredCount: 0
           hosts:
             - api.thanksletter.com
           listenerPriority: 400
+          buckets:
+            - prod-note-photos
   thanksletter:environments:
     dev:
       dns:

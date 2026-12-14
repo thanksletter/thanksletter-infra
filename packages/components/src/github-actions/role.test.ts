@@ -14,6 +14,7 @@ const SUBJECT_KEY = "token.actions.githubusercontent.com:sub";
 const REPOSITORY_ARN = "arn:aws:ecr:ap-northeast-2:000000000000:repository/thanksletter-web";
 const SERVICE_ARN = "arn:aws:ecs:ap-northeast-2:000000000000:service/thanksletter-cluster/thanksletter-dev-web";
 const EXECUTION_ROLE_ARN = "arn:aws:iam::000000000000:role/thanksletter-dev-web-execution";
+const TASK_ROLE_ARN = "arn:aws:iam::000000000000:role/thanksletter-dev-web-task";
 
 const ARGS: GithubActionsRoleArgs = {
   roleName: "thanksletter-github-deploy",
@@ -192,6 +193,7 @@ describe("GitHub Actions 역할", () => {
         repositoryArns: [REPOSITORY_ARN],
         serviceArns: [SERVICE_ARN],
         executionRoleArns: [EXECUTION_ROLE_ARN],
+        taskRoleArns: [TASK_ROLE_ARN],
       },
     };
 
@@ -239,7 +241,7 @@ describe("GitHub Actions 역할", () => {
       assert.deepEqual(policy.Statement[4], {
         Effect: "Allow",
         Action: ["iam:PassRole"],
-        Resource: [EXECUTION_ROLE_ARN],
+        Resource: [EXECUTION_ROLE_ARN, TASK_ROLE_ARN],
         Condition: { StringEquals: { "iam:PassedToService": "ecs-tasks.amazonaws.com" } },
       });
     });
@@ -259,7 +261,7 @@ describe("GitHub Actions 역할", () => {
       repository: "thanksletter@100/thanksletter-server@400",
       branches: ["dev"],
       managedPolicies: [],
-      ecsDeployTargets: { repositoryArns: [REPOSITORY_ARN], serviceArns: [], executionRoleArns: [] },
+      ecsDeployTargets: { repositoryArns: [REPOSITORY_ARN], serviceArns: [], executionRoleArns: [], taskRoleArns: [] },
     };
 
     it("ECR 로그인과 이미지 푸시만 허용한다.", async () => {

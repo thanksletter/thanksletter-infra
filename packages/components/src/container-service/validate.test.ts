@@ -5,6 +5,7 @@ import { parseRepositoriesSpec } from "../container-registry";
 import { parseEnvironmentsSpec, validateEnvironmentsSpec } from "../environment";
 import { parseLoadBalancersSpec, validateLoadBalancersSpec } from "../load-balancer";
 import { parseNetworkSpec, validateNetworkSpec } from "../network";
+import type { BucketsSpec } from "../storage";
 import type { ServiceSpec } from "./spec";
 import {
   coversHost,
@@ -12,10 +13,17 @@ import {
   parseServicesSpec,
   type ServiceReferences,
   validateContainerPortsSpec,
+  validateServiceBuckets,
   validateServicesSpec,
 } from "./validate";
 
-const DEV = { desiredCount: 1, hosts: ["dev.thanksletter.com"], listenerPriority: 100, bakeTimeMinutes: 5 };
+const DEV = {
+  desiredCount: 1,
+  hosts: ["dev.thanksletter.com"],
+  listenerPriority: 100,
+  bakeTimeMinutes: 5,
+  buckets: [] as string[],
+};
 
 const SERVICE = {
   repository: "web",
@@ -174,6 +182,33 @@ describe("컨테이너 서비스 설정", () => {
       });
 
       assert.equal(services.web.environments.get("dev")?.desiredCount, 1);
+    });
+  });
+
+  describe("환경의 버킷을 지정하면", () => {
+    it("지정한 버킷 목록을 읽는다.", () => {
+      const services = parseServicesSpec({
+        web: { ...SERVICE, environments: { dev: { ...DEV, buckets: ["dev-note-photos"] } } },
+      });
+
+      assert.deepEqual(services.web.environments.get("dev")?.buckets, ["dev-note-photos"]);
+    });
+  });
+
+  describe("서비스 버킷 검증", () => {
+    const BUCKETS = { "dev-note-photos": {} } as unknown as BucketsSpec;
+    const withBucket = (bucket: string) =>
+      parseServicesSpec({ web: { ...SERVICE, environments: { dev: { ...DEV, buckets: [bucket] } } } });
+
+    it("있는 버킷이면 통과한다.", () => {
+      assert.doesNotThrow(() => validateServiceBuckets(withBucket("dev-note-photos"), BUCKETS));
+    });
+
+    it("없는 버킷이면 거부한다.", () => {
+      assert.throws(
+        () => validateServiceBuckets(withBucket("missing"), BUCKETS),
+        /services\.web\.environments\.dev\.buckets: missing 버킷이 없습니다/,
+      );
     });
   });
 
