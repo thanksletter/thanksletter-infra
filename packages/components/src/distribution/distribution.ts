@@ -69,16 +69,16 @@ function queryString(querystring) {
 
 function handler(event) {
   var request = event.request;
-${basicAuth.check}  var host = request.headers.host ? request.headers.host.value.toLowerCase() : "";
+  var host = request.headers.host ? request.headers.host.value.toLowerCase() : "";
   var target = REDIRECTS[host];
-  if (!target) {
-    return request;
+  if (target) {
+    return {
+      statusCode: 301,
+      statusDescription: "Moved Permanently",
+      headers: { location: { value: "https://" + target + request.uri + queryString(request.querystring) } },
+    };
   }
-  return {
-    statusCode: 301,
-    statusDescription: "Moved Permanently",
-    headers: { location: { value: "https://" + target + request.uri + queryString(request.querystring) } },
-  };
+${basicAuth.check}  return request;
 }
 `;
 }

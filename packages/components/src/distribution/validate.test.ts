@@ -186,6 +186,38 @@ describe("CloudFront 배포 참조 검증", () => {
     });
   });
 
+  describe("리디렉션 도메인이 와일드카드 인증서의 두 단계 하위 도메인이면", () => {
+    it("오류가 발생한다.", () => {
+      const distributions = parseDistributionsSpec({ web: DISTRIBUTION });
+      const references = {
+        ...REFERENCES,
+        environments: environmentsWith({ distribution: "web", redirects: ["www.dev.thanksletter.com"] }),
+      };
+
+      assert.throws(
+        () => validateDistributionsSpec(distributions, references),
+        /distributions\.web: www\.dev\.thanksletter\.com 는 인증서에 포함되지 않은 도메인입니다/,
+      );
+    });
+  });
+
+  describe("두 단계 하위 리디렉션 도메인을 인증서 SAN에 추가하면", () => {
+    it("오류가 발생하지 않는다.", () => {
+      const distributions = parseDistributionsSpec({ web: DISTRIBUTION });
+      const references = {
+        ...REFERENCES,
+        certificate: parseCertificateSpec({
+          zoneName: "thanksletter.com",
+          domainName: "thanksletter.com",
+          subjectAlternativeNames: ["*.thanksletter.com", "www.dev.thanksletter.com"],
+        }),
+        environments: environmentsWith({ distribution: "web", redirects: ["www.dev.thanksletter.com"] }),
+      };
+
+      assert.doesNotThrow(() => validateDistributionsSpec(distributions, references));
+    });
+  });
+
   describe("원본 도메인을 서비스 도메인과 같게 지정하면", () => {
     it("오류가 발생한다.", () => {
       const distributions = parseDistributionsSpec({ web: { ...DISTRIBUTION, originDomain: "dev.thanksletter.com" } });

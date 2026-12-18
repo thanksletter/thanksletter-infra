@@ -48,9 +48,10 @@ config:
   thanksletter:certificate:
     zoneName: thanksletter.com
     domainName: thanksletter.com
-    protect: true
+    protect: false
     subjectAlternativeNames:
       - "*.thanksletter.com"
+      - www.dev.thanksletter.com
   thanksletter:loadBalancers:
     public:
       scheme: internet-facing
@@ -179,6 +180,7 @@ config:
     web-dev:
       repository: thanksletter@358311221/thanksletter-web@1462866819
       branches:
+        - dev
         - thsltr-*
       ecsDeploy:
         repositories:
@@ -203,6 +205,7 @@ config:
     server-dev:
       repository: thanksletter@358311221/thanksletter-server@1462865995
       branches:
+        - dev
         - thsltr-*
       ecsDeploy:
         repositories:
@@ -281,6 +284,8 @@ config:
           distribution: web-dev
           records:
             - dev.thanksletter.com
+          redirects:
+            - www.dev.thanksletter.com
         - zoneName: thanksletter.com
           loadBalancer: public
           distribution: api-dev
