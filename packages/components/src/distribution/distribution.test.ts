@@ -361,4 +361,13 @@ describe("Basic 인증 함수", () => {
       assert.equal(runFunction(AUTHORIZATION, request).uri, "/letter");
     });
   });
+
+  describe("리디렉션 도메인으로 인증 값 없이 요청하면", () => {
+    it("인증을 요청하지 않고 301로 리디렉션한다.", () => {
+      const response = runFunction(AUTHORIZATION, { host: "www.thanksletter.com", uri: "/letter" });
+
+      assert.equal(response.statusCode, 301);
+      assert.equal(response.headers?.location?.value, "https://thanksletter.com/letter");
+    });
+  });
 });
