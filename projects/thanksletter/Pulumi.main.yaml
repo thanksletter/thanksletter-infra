@@ -48,9 +48,10 @@ config:
   thanksletter:certificate:
     zoneName: thanksletter.com
     domainName: thanksletter.com
-    protect: true
+    protect: false
     subjectAlternativeNames:
       - "*.thanksletter.com"
+      - www.dev.thanksletter.com
   thanksletter:loadBalancers:
     public:
       scheme: internet-facing
@@ -281,6 +282,8 @@ config:
           distribution: web-dev
           records:
             - dev.thanksletter.com
+          redirects:
+            - www.dev.thanksletter.com
         - zoneName: thanksletter.com
           loadBalancer: public
           distribution: api-dev
