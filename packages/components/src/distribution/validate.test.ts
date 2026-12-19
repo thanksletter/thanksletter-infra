@@ -116,7 +116,7 @@ describe("CloudFront 경로별 원본 설정", () => {
 
   describe("경로와 배포를 지정하면", () => {
     it("그대로 읽는다.", () => {
-      const pathOrigins = [{ path: "/api/rolling-papers/*/realtime", distribution: "api" }];
+      const pathOrigins = [{ path: "/api/rolling-papers/*/cursors", distribution: "api" }];
 
       const distributions = parseDistributionsSpec({ web: { ...DISTRIBUTION, pathOrigins } });
 
@@ -218,7 +218,7 @@ describe("CloudFront 경로별 원본 참조 검증", () => {
 
   describe("다른 배포를 지정하면", () => {
     it("오류가 발생하지 않는다.", () => {
-      assert.doesNotThrow(() => validateWith({ path: "/api/rolling-papers/*/realtime", distribution: "api" }));
+      assert.doesNotThrow(() => validateWith({ path: "/api/rolling-papers/*/cursors", distribution: "api" }));
     });
   });
 
