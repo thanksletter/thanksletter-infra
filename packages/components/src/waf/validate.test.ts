@@ -13,6 +13,7 @@ const DISTRIBUTION = {
   loadBalancer: "public",
   originDomain: "origin.thanksletter.com",
   cachedPaths: ["/images/*"],
+  pathOrigins: [],
   priceClass: "PriceClass_200" as const,
   basicAuth: false,
   protect: false,
