@@ -197,6 +197,18 @@ describe("CloudFront 배포", () => {
 
       assert.equal((created.distribution.origins as Origin[]).length, 2);
     });
+
+    it("Basic 인증을 사용해도 경로 동작에는 함수를 연결하지 않는다.", async () => {
+      const created = await createDistribution("path-origin-basic-auth", {
+        ...pathOriginArgs,
+        basicAuth: true,
+        basicAuthCredentials: CREDENTIALS,
+      });
+
+      const [pathBehavior, ...cachedBehaviors] = cachedBehaviorsOf(created);
+      assert.deepEqual(pathBehavior.functionAssociations ?? [], []);
+      assert.ok(cachedBehaviors.every((behavior) => behavior.functionAssociations?.length === 1));
+    });
   });
 
   describe("도메인과 인증서", () => {
