@@ -5,6 +5,7 @@ import { parseEnvironmentsSpec } from "../environment";
 import { parseLoadBalancersSpec } from "../load-balancer";
 import {
   distributionAliases,
+  distributionDomain,
   distributionRedirects,
   type DistributionReferences,
   parseDistributionSecretsSpec,
@@ -104,6 +105,60 @@ describe("CloudFront 배포 설정", () => {
   });
 });
 
+describe("CloudFront 경로별 원본 설정", () => {
+  describe("경로별 원본을 지정하지 않으면", () => {
+    it("빈 목록으로 둔다.", () => {
+      const distributions = parseDistributionsSpec({ web: DISTRIBUTION });
+
+      assert.deepEqual(distributions.web.pathOrigins, []);
+    });
+  });
+
+  describe("경로와 배포를 지정하면", () => {
+    it("그대로 읽는다.", () => {
+      const pathOrigins = [{ path: "/api/rolling-papers/*/realtime", distribution: "api" }];
+
+      const distributions = parseDistributionsSpec({ web: { ...DISTRIBUTION, pathOrigins } });
+
+      assert.deepEqual(distributions.web.pathOrigins, pathOrigins);
+    });
+  });
+
+  describe("경로가 /로 시작하지 않으면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => parseDistributionsSpec({ web: { ...DISTRIBUTION, pathOrigins: [{ path: "api/*", distribution: "api" }] } }),
+        /distributions\.web\.pathOrigins\[0\]\.path: api\/\* 는 \/ 로 시작하는 경로여야 합니다/,
+      );
+    });
+  });
+
+  describe("경로가 중복되면", () => {
+    it("오류가 발생한다.", () => {
+      const pathOrigin = { path: "/api/*", distribution: "api" };
+
+      assert.throws(
+        () => parseDistributionsSpec({ web: { ...DISTRIBUTION, pathOrigins: [pathOrigin, pathOrigin] } }),
+        /distributions\.web\.pathOrigins: 중복된 경로가 있습니다/,
+      );
+    });
+  });
+});
+
+describe("CloudFront 배포 대표 도메인", () => {
+  describe("환경 DNS가 배포를 가리키면", () => {
+    it("첫 번째 레코드를 응답한다.", () => {
+      assert.equal(distributionDomain(environmentsWith({ distribution: "web" }), "web"), "dev.thanksletter.com");
+    });
+  });
+
+  describe("환경 DNS가 배포를 가리키지 않으면", () => {
+    it("null을 응답한다.", () => {
+      assert.equal(distributionDomain(environmentsWith({ distribution: "web" }), "api"), null);
+    });
+  });
+});
+
 describe("CloudFront 배포 별칭", () => {
   describe("환경 DNS가 배포를 가리키면", () => {
     it("그 레코드를 별칭으로 사용한다.", () => {
@@ -140,6 +195,57 @@ describe("CloudFront 배포 리디렉션", () => {
       const environments = environmentsWith({ distribution: "web", redirects: ["www.dev.thanksletter.com"] });
 
       assert.deepEqual(distributionRedirects(environments, "other"), {});
+    });
+  });
+});
+
+describe("CloudFront 경로별 원본 참조 검증", () => {
+  const environments = parseEnvironmentsSpec({
+    dev: {
+      dns: [
+        { zoneName: "thanksletter.com", loadBalancer: "public", distribution: "web", records: ["dev.thanksletter.com"] },
+        { zoneName: "thanksletter.com", loadBalancer: "public", distribution: "api", records: ["api-dev.thanksletter.com"] },
+      ],
+    },
+  });
+  const references: DistributionReferences = { ...REFERENCES, environments };
+  const api = { ...DISTRIBUTION, originDomain: "origin-api.thanksletter.com" };
+
+  function validateWith(pathOrigin: Record<string, unknown>) {
+    const distributions = parseDistributionsSpec({ web: { ...DISTRIBUTION, pathOrigins: [pathOrigin] }, api });
+    validateDistributionsSpec(distributions, references);
+  }
+
+  describe("다른 배포를 지정하면", () => {
+    it("오류가 발생하지 않는다.", () => {
+      assert.doesNotThrow(() => validateWith({ path: "/api/rolling-papers/*/realtime", distribution: "api" }));
+    });
+  });
+
+  describe("자기 자신을 지정하면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => validateWith({ path: "/api/*", distribution: "web" }),
+        /distributions\.web\.pathOrigins\[0\]\.distribution: 자기 자신이 아닌 배포를 지정해야 합니다/,
+      );
+    });
+  });
+
+  describe("없는 배포를 지정하면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => validateWith({ path: "/api/*", distribution: "admin" }),
+        /distributions\.web\.pathOrigins\[0\]\.distribution: admin 배포가 없습니다/,
+      );
+    });
+  });
+
+  describe("캐시 경로와 같은 경로를 지정하면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => validateWith({ path: "/images/*", distribution: "api" }),
+        /distributions\.web\.pathOrigins\[0\]\.path: \/images\/\* 는 캐시 경로와 중복됩니다/,
+      );
     });
   });
 });

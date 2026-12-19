@@ -69,6 +69,9 @@ config:
       cachedPaths:
         - /_next/static/*
         - /images/*
+      pathOrigins:
+        - path: /api/rolling-papers/*/realtime
+          distribution: api-dev
     web-prod:
       loadBalancer: public
       originDomain: origin.thanksletter.com
@@ -77,6 +80,9 @@ config:
       cachedPaths:
         - /_next/static/*
         - /images/*
+      pathOrigins:
+        - path: /api/rolling-papers/*/realtime
+          distribution: api-prod
     api-dev:
       loadBalancer: public
       originDomain: origin-api-dev.thanksletter.com
