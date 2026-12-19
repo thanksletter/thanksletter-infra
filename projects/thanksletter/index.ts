@@ -14,6 +14,7 @@ import {
   Cluster,
   Distribution,
   distributionAliases,
+  distributionDomain,
   distributionRedirects,
   type DistributionSecretsSpec,
   type ContainerPortsSpec,
@@ -149,6 +150,14 @@ function webAclArnFor(distribution: string): pulumi.Output<string> | null {
   return key === null ? null : (webAcls.get(key)?.arn ?? null);
 }
 
+function requireDistributionDomain(key: string): string {
+  const domain = distributionDomain(config.environments, key);
+  if (domain === null) {
+    throw new Error(`${key} 배포를 가리키는 환경 DNS 레코드가 없습니다.`);
+  }
+  return domain;
+}
+
 const distributions = new Map(
   Object.entries(config.distributions).map(([key, spec]) => {
     const loadBalancer = requireLoadBalancer(spec.loadBalancer);
@@ -159,6 +168,10 @@ const distributions = new Map(
         zoneName: config.certificate.zoneName,
         aliases: distributionAliases(config.environments, key),
         redirects: distributionRedirects(config.environments, key),
+        pathOrigins: spec.pathOrigins.map((pathOrigin) => ({
+          path: pathOrigin.path,
+          domain: requireDistributionDomain(pathOrigin.distribution),
+        })),
         basicAuthCredentials: spec.basicAuth
           ? config.distributionSecrets.apply((secrets) => {
               const secret = requireDistributionSecret(secrets, key);

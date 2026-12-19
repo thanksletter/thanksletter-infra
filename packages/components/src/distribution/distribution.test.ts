@@ -11,6 +11,9 @@ const ZONE_ID = "Z000000000";
 const CACHING_OPTIMIZED = "658327ea-f89d-4fab-a63d-7e88639e58f6";
 const CACHING_DISABLED = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad";
 const ALL_VIEWER = "216adef6-5c7f-47e4-b989-5492eafa07d3";
+const ALL_VIEWER_EXCEPT_HOST = "b689b0a8-53d0-40ab-baf2-68738e2966ac";
+const REALTIME_PATH = "/api/rolling-papers/*/realtime";
+const API_DOMAIN = "api-dev.thanksletter.com";
 
 const ARGS: DistributionArgs = {
   zoneName: "thanksletter.com",
@@ -20,6 +23,7 @@ const ARGS: DistributionArgs = {
   basicAuth: false,
   basicAuthCredentials: null,
   cachedPaths: ["/_next/static/*", "/images/*"],
+  pathOrigins: [],
   priceClass: "PriceClass_200",
   certificateArn: "arn:aws:acm:us-east-1:000000000000:certificate/edge",
   loadBalancerDnsName: "lb.ap-northeast-2.elb.amazonaws.com",
@@ -41,6 +45,8 @@ interface Created {
 
 interface Behavior {
   pathPattern?: string;
+  targetOriginId: string;
+  compress: boolean;
   functionAssociations?: unknown[];
   allowedMethods: string[];
   cachePolicyId: string;
@@ -49,7 +55,9 @@ interface Behavior {
 }
 
 interface Origin {
-  customHeaders: unknown[];
+  originId: string;
+  domainName: string;
+  customHeaders?: unknown[];
   customOriginConfig: { originProtocolPolicy: string };
 }
 
@@ -144,6 +152,62 @@ describe("CloudFront 배포", () => {
       const created = await createDistribution("cached-methods");
 
       assert.deepEqual(cachedBehaviorsOf(created)[0].allowedMethods, ["GET", "HEAD"]);
+    });
+  });
+
+  describe("경로별 원본", () => {
+    const pathOriginArgs: DistributionArgs = { ...ARGS, pathOrigins: [{ path: REALTIME_PATH, domain: API_DOMAIN }] };
+
+    it("지정한 도메인을 원본으로 추가하고 확인 헤더는 붙이지 않는다.", async () => {
+      const created = await createDistribution("path-origin", pathOriginArgs);
+
+      const pathOrigin = (created.distribution.origins as Origin[])[1];
+      assert.equal(pathOrigin.domainName, API_DOMAIN);
+      assert.equal(pathOrigin.customHeaders, undefined);
+    });
+
+    it("캐시 경로보다 먼저 경로 동작을 생성해 지정한 원본으로 보낸다.", async () => {
+      const created = await createDistribution("path-origin-behavior", pathOriginArgs);
+
+      const behaviors = cachedBehaviorsOf(created);
+      assert.deepEqual(
+        behaviors.map((behavior) => behavior.pathPattern),
+        [REALTIME_PATH, "/_next/static/*", "/images/*"],
+      );
+      assert.equal(behaviors[0].targetOriginId, (created.distribution.origins as Origin[])[1].originId);
+    });
+
+    it("캐시하지 않고 Host 헤더를 제외한 요청을 압축 없이 전달한다.", async () => {
+      const created = await createDistribution("path-origin-policy", pathOriginArgs);
+
+      const behavior = cachedBehaviorsOf(created)[0];
+      assert.equal(behavior.cachePolicyId, CACHING_DISABLED);
+      assert.equal(behavior.originRequestPolicyId, ALL_VIEWER_EXCEPT_HOST);
+      assert.equal(behavior.compress, false);
+    });
+
+    it("같은 도메인으로 가는 경로가 여러 개면 원본은 하나만 추가한다.", async () => {
+      const created = await createDistribution("path-origin-shared", {
+        ...ARGS,
+        pathOrigins: [
+          { path: REALTIME_PATH, domain: API_DOMAIN },
+          { path: "/api/notes/*/realtime", domain: API_DOMAIN },
+        ],
+      });
+
+      assert.equal((created.distribution.origins as Origin[]).length, 2);
+    });
+
+    it("Basic 인증을 사용해도 경로 동작에는 함수를 연결하지 않는다.", async () => {
+      const created = await createDistribution("path-origin-basic-auth", {
+        ...pathOriginArgs,
+        basicAuth: true,
+        basicAuthCredentials: CREDENTIALS,
+      });
+
+      const [pathBehavior, ...cachedBehaviors] = cachedBehaviorsOf(created);
+      assert.deepEqual(pathBehavior.functionAssociations ?? [], []);
+      assert.ok(cachedBehaviors.every((behavior) => behavior.functionAssociations?.length === 1));
     });
   });
 
