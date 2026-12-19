@@ -12,7 +12,7 @@ const CACHING_OPTIMIZED = "658327ea-f89d-4fab-a63d-7e88639e58f6";
 const CACHING_DISABLED = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad";
 const ALL_VIEWER = "216adef6-5c7f-47e4-b989-5492eafa07d3";
 const ALL_VIEWER_EXCEPT_HOST = "b689b0a8-53d0-40ab-baf2-68738e2966ac";
-const REALTIME_PATH = "/api/rolling-papers/*/realtime";
+const CURSOR_PATH = "/api/rolling-papers/*/cursors";
 const API_DOMAIN = "api-dev.thanksletter.com";
 
 const ARGS: DistributionArgs = {
@@ -156,7 +156,7 @@ describe("CloudFront 배포", () => {
   });
 
   describe("경로별 원본", () => {
-    const pathOriginArgs: DistributionArgs = { ...ARGS, pathOrigins: [{ path: REALTIME_PATH, domain: API_DOMAIN }] };
+    const pathOriginArgs: DistributionArgs = { ...ARGS, pathOrigins: [{ path: CURSOR_PATH, domain: API_DOMAIN }] };
 
     it("지정한 도메인을 원본으로 추가하고 확인 헤더는 붙이지 않는다.", async () => {
       const created = await createDistribution("path-origin", pathOriginArgs);
@@ -172,7 +172,7 @@ describe("CloudFront 배포", () => {
       const behaviors = cachedBehaviorsOf(created);
       assert.deepEqual(
         behaviors.map((behavior) => behavior.pathPattern),
-        [REALTIME_PATH, "/_next/static/*", "/images/*"],
+        [CURSOR_PATH, "/_next/static/*", "/images/*"],
       );
       assert.equal(behaviors[0].targetOriginId, (created.distribution.origins as Origin[])[1].originId);
     });
@@ -190,8 +190,8 @@ describe("CloudFront 배포", () => {
       const created = await createDistribution("path-origin-shared", {
         ...ARGS,
         pathOrigins: [
-          { path: REALTIME_PATH, domain: API_DOMAIN },
-          { path: "/api/notes/*/realtime", domain: API_DOMAIN },
+          { path: CURSOR_PATH, domain: API_DOMAIN },
+          { path: "/api/notes/*/cursors", domain: API_DOMAIN },
         ],
       });
 
