@@ -370,7 +370,7 @@ config:
     db-access:
       bastions:
         - db
-      sessionHours: 8
+      sessionHours: 12
   thanksletter:accessUsers:
     jun:
       groups:

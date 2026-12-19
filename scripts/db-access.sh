@@ -23,7 +23,7 @@ fail() {
 }
 
 usage() {
-  echo "사용법: bash scripts/db-access.sh [setup | tunnel [로컬 포트] | db-token | redis-tunnel <dev|prod> [로컬 포트] | redis-password <dev|prod>]"
+  echo "사용법: bash scripts/db-access.sh [setup | login | tunnel [로컬 포트] | db-token | redis-tunnel <dev|prod> [로컬 포트] | redis-password <dev|prod>]"
 }
 
 require_command() {
@@ -46,6 +46,15 @@ ensure_login() {
   if ! aws_cli sts get-caller-identity >/dev/null 2>&1; then
     aws sso login --profile "$PROFILE"
   fi
+}
+
+login() {
+  require_command aws "AWS CLI v2를 설치해 주세요."
+  ensure_profile
+  echo "아래 링크를 브라우저에서 열고 코드를 확인해 승인해 주세요. 다른 기기의 브라우저에서 열어도 됩니다."
+  aws sso login --profile "$PROFILE" --use-device-code --no-browser
+  aws_cli sts get-caller-identity >/dev/null || fail "로그인을 확인하지 못했습니다."
+  echo "다시 로그인했습니다. IntelliJ 접속과 터널을 그대로 사용할 수 있습니다."
 }
 
 ensure_key() {
@@ -101,8 +110,8 @@ database_token() {
 proxy_command() {
   local tool_path
   tool_path="$(dirname "$(command -v aws)"):$(dirname "$(command -v session-manager-plugin)"):/usr/bin:/bin"
-  printf "sh -c 'PATH=%s; id=\$(aws ec2 describe-instances --profile %s --region %s --filters Name=tag:Name,Values=%s Name=instance-state-name,Values=running --query Reservations[0].Instances[0].InstanceId --output text) && aws ec2-instance-connect send-ssh-public-key --profile %s --region %s --instance-id \$id --instance-os-user %%r --ssh-public-key file://%s.pub >/dev/null && exec aws ssm start-session --profile %s --region %s --target \$id --document-name AWS-StartSSHSession --parameters portNumber=%%p'" \
-    "$tool_path" "$PROFILE" "$REGION" "$BASTION_NAME" "$PROFILE" "$REGION" "$KEY_PATH" "$PROFILE" "$REGION"
+  printf "sh -c 'PATH=%s; aws sts get-caller-identity --profile %s >/dev/null 2>&1 || { echo AWS 로그인이 만료되었습니다. bash scripts/db-access.sh login 을 실행해 주세요. >&2; exit 1; }; id=\$(aws ec2 describe-instances --profile %s --region %s --filters Name=tag:Name,Values=%s Name=instance-state-name,Values=running --query Reservations[0].Instances[0].InstanceId --output text) && aws ec2-instance-connect send-ssh-public-key --profile %s --region %s --instance-id \$id --instance-os-user %%r --ssh-public-key file://%s.pub >/dev/null && exec aws ssm start-session --profile %s --region %s --target \$id --document-name AWS-StartSSHSession --parameters portNumber=%%p'" \
+    "$tool_path" "$PROFILE" "$PROFILE" "$REGION" "$BASTION_NAME" "$PROFILE" "$REGION" "$KEY_PATH" "$PROFILE" "$REGION"
 }
 
 write_ssh_config() {
@@ -166,7 +175,7 @@ setup() {
     echo "  SSH/SSL  MySQL 과 같은 SSH 터널 사용"
     echo
   done
-  echo "로그인이 만료되면 aws sso login --profile $PROFILE 을 실행해 주세요."
+  echo "로그인이 만료되면 bash scripts/db-access.sh login 을 실행해 주세요. 링크와 코드가 나오며 다른 기기의 브라우저에서도 승인할 수 있습니다."
 }
 
 open_tunnel() {
@@ -224,6 +233,7 @@ redis_password() {
 
 case "${1:-setup}" in
   setup) setup ;;
+  login) login ;;
   tunnel) tunnel "${2:-}" ;;
   db-token) db_token ;;
   redis-tunnel) redis_tunnel "${2:-}" "${3:-}" ;;
