@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import * as pulumi from "@pulumi/pulumi";
+import { recordPulumiMocks } from "../pulumi-mocks";
 import { LoadBalancer, type LoadBalancerArgs } from "./load-balancer";
 
 const SECURITY_GROUP_TYPE = "aws:ec2/securityGroup:SecurityGroup";
@@ -43,60 +44,19 @@ async function createLoadBalancer(
   name: string,
   args: LoadBalancerArgs,
 ): Promise<{ outputs: Record<string, string>; created: Created }> {
-  const created: Created = {
-    securityGroups: [],
-    ingressRules: [],
-    egressRules: [],
-    loadBalancers: [],
-    listeners: [],
-  };
-
-  await pulumi.runtime.setMocks(
-    {
-      newResource(resource) {
-        const inputs: Inputs = resource.inputs;
-        const id = `${resource.name}-id`;
-        switch (resource.type) {
-          case LoadBalancer.TYPE:
-            return { id: undefined, state: inputs };
-          case SECURITY_GROUP_TYPE:
-            created.securityGroups.push(inputs);
-            return { id: SECURITY_GROUP_ID, state: inputs };
-          case INGRESS_RULE_TYPE:
-            created.ingressRules.push(inputs);
-            return { id, state: inputs };
-          case EGRESS_RULE_TYPE:
-            created.egressRules.push(inputs);
-            return { id, state: inputs };
-          case LOAD_BALANCER_TYPE:
-            created.loadBalancers.push({ ...inputs, resourceName: resource.name });
-            return {
-              id,
-              state: {
-                ...inputs,
-                arn: LOAD_BALANCER_ARN,
-                dnsName: "lb.ap-northeast-2.elb.amazonaws.com",
-                zoneId: "ZWKZPGTI48KDX",
-              },
-            };
-          case LISTENER_TYPE:
-            created.listeners.push(inputs);
-            return { id, state: { ...inputs, arn: `${LOAD_BALANCER_ARN}/listener-${inputs.port}` } };
-          default:
-            throw new Error(`예상하지 않은 리소스가 생성되었습니다: ${resource.type}`);
-        }
-      },
-      call(call) {
-        if (call.token !== GET_PREFIX_LIST_TOKEN) {
-          throw new Error(`예상하지 않은 조회가 실행되었습니다: ${call.token}`);
-        }
-        return { id: CLOUDFRONT_PREFIX_LIST_ID, name: call.inputs.name };
-      },
+  const recorder = await recordPulumiMocks({
+    types: [SECURITY_GROUP_TYPE, INGRESS_RULE_TYPE, EGRESS_RULE_TYPE, LOAD_BALANCER_TYPE, LISTENER_TYPE],
+    id: (type) => (type === SECURITY_GROUP_TYPE ? SECURITY_GROUP_ID : undefined),
+    state: (type, _name, inputs) => {
+      if (type === LOAD_BALANCER_TYPE) {
+        return { arn: LOAD_BALANCER_ARN, dnsName: "lb.ap-northeast-2.elb.amazonaws.com", zoneId: "ZWKZPGTI48KDX" };
+      }
+      return type === LISTENER_TYPE ? { arn: `${LOAD_BALANCER_ARN}/listener-${String(inputs.port)}` } : {};
     },
-    "thanksletter",
-    "main",
-    false,
-  );
+    calls: {
+      [GET_PREFIX_LIST_TOKEN]: (inputs) => ({ id: CLOUDFRONT_PREFIX_LIST_ID, name: inputs.name }),
+    },
+  });
 
   const loadBalancer = new LoadBalancer(name, args);
   const outputs = await pulumi.runtime.serializeProperties(name, {
@@ -105,6 +65,16 @@ async function createLoadBalancer(
     securityGroupId: loadBalancer.securityGroupId,
     httpsListenerArn: loadBalancer.httpsListenerArn,
   });
+  const loadBalancerNames = recorder.namesOf(LOAD_BALANCER_TYPE);
+  const created: Created = {
+    securityGroups: recorder.inputsOf(SECURITY_GROUP_TYPE),
+    ingressRules: recorder.inputsOf(INGRESS_RULE_TYPE),
+    egressRules: recorder.inputsOf(EGRESS_RULE_TYPE),
+    loadBalancers: recorder
+      .inputsOf(LOAD_BALANCER_TYPE)
+      .map((inputs, index) => ({ ...inputs, resourceName: loadBalancerNames[index] })),
+    listeners: recorder.inputsOf(LISTENER_TYPE),
+  };
   return { outputs, created };
 }
 

@@ -93,8 +93,8 @@ describe("GitHub Actions 역할 설정", () => {
     }
   });
 
-  describe("브랜치 이름에 와일드카드나 공백이 있으면", () => {
-    for (const branch of ["*", "release/*", "my branch"]) {
+  describe("브랜치 이름에 접두사 없는 와일드카드나 공백이 있으면", () => {
+    for (const branch of ["*", "*-dev", "thsltr-*-web", "my branch"]) {
       it(`${branch}는 오류가 발생한다.`, () => {
         assert.throws(
           () => parseGithubActionsRolesSpec({ deploy: { ...ROLE, branches: [branch] } }),
@@ -102,6 +102,14 @@ describe("GitHub Actions 역할 설정", () => {
         );
       });
     }
+  });
+
+  describe("브랜치 이름이 접두사와 와일드카드로 끝나면", () => {
+    it("그대로 허용한다.", () => {
+      const roles = parseGithubActionsRolesSpec({ deploy: { ...ROLE, branches: ["thsltr-*"] } });
+
+      assert.deepEqual(roles.deploy.branches, ["thsltr-*"]);
+    });
   });
 
   describe("브랜치 이름에 슬래시가 있으면", () => {

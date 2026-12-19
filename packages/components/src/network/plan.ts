@@ -28,6 +28,7 @@ export interface RouteTablePlan {
 export interface NetworkPlan {
   vpcName: string;
   mainRouteTableName: string;
+  defaultSecurityGroupName: string;
   internetGatewayName: string;
   subnets: SubnetPlan[];
   natGateways: NatGatewayPlan[];
@@ -59,6 +60,7 @@ export function planNetwork(name: string, spec: NetworkSpec): NetworkPlan {
   const plan: NetworkPlan = {
     vpcName: `${name}-vpc`,
     mainRouteTableName: `${name}-main-rt`,
+    defaultSecurityGroupName: `${name}-default-sg`,
     internetGatewayName: `${name}-igw`,
     subnets,
     natGateways,

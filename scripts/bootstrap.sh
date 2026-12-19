@@ -9,14 +9,14 @@ fail() {
   exit 1
 }
 
-[ -f "$ENV_FILE" ] || fail ".env가 없습니다. 루트에 .env 파일을 생성하고 AWS_ACCESS_KEY_ID와 AWS_SECRET_ACCESS_KEY 값을 지정해 주세요."
+[[ -f "$ENV_FILE" ]] || fail ".env가 없습니다. 루트에 .env 파일을 생성하고 AWS_ACCESS_KEY_ID와 AWS_SECRET_ACCESS_KEY 값을 지정해 주세요."
 
 set -a
 . "$ENV_FILE"
 set +a
 
-[ -n "${AWS_ACCESS_KEY_ID:-}" ] || fail ".env에 AWS_ACCESS_KEY_ID 값을 지정해 주세요."
-[ -n "${AWS_SECRET_ACCESS_KEY:-}" ] || fail ".env에 AWS_SECRET_ACCESS_KEY 값을 지정해 주세요."
+[[ -n "${AWS_ACCESS_KEY_ID:-}" ]] || fail ".env에 AWS_ACCESS_KEY_ID 값을 지정해 주세요."
+[[ -n "${AWS_SECRET_ACCESS_KEY:-}" ]] || fail ".env에 AWS_SECRET_ACCESS_KEY 값을 지정해 주세요."
 export AWS_REGION="${AWS_REGION:-ap-northeast-2}"
 
 command -v aws >/dev/null || fail "AWS CLI가 필요합니다. https://aws.amazon.com/cli/"
@@ -26,7 +26,7 @@ echo "AWS 자격 증명 확인"
 aws sts get-caller-identity >/dev/null ||
   fail "AWS 자격 증명이 올바르지 않습니다."
 
-if [ -z "${PULUMI_CONFIG_PASSPHRASE:-}" ]; then
+if [[ -z "${PULUMI_CONFIG_PASSPHRASE:-}" ]]; then
   if grep -qs '^encryptionsalt:' "$ROOT"/projects/*/Pulumi.*.yaml; then
     fail "스택 설정이 기존 암호 문구로 암호화되어 있습니다. .env에 기존 PULUMI_CONFIG_PASSPHRASE 값을 지정해 주세요."
   fi
@@ -42,11 +42,11 @@ if [ -z "${PULUMI_CONFIG_PASSPHRASE:-}" ]; then
 fi
 export PULUMI_CONFIG_PASSPHRASE
 
-if [ -z "${PULUMI_BACKEND_URL:-}" ]; then
+if [[ -z "${PULUMI_BACKEND_URL:-}" ]]; then
   PULUMI_BACKEND_URL="s3://thanksletter-pulumi-state?region=$AWS_REGION"
 fi
 BUCKET="$(printf '%s' "$PULUMI_BACKEND_URL" | sed -nE 's#^s3://([^?/]+).*#\1#p')"
-if [ -n "$BUCKET" ] && ! aws s3api head-bucket --bucket "$BUCKET" >/dev/null 2>&1; then
+if [[ -n "$BUCKET" ]] && ! aws s3api head-bucket --bucket "$BUCKET" >/dev/null 2>&1; then
   fail "상태 저장 버킷 $BUCKET 이 없습니다. 버킷을 준비하거나 .env의 PULUMI_BACKEND_URL을 지정해 주세요."
 fi
 export PULUMI_BACKEND_URL

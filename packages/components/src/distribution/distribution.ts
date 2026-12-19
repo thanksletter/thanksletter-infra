@@ -20,11 +20,41 @@ const CACHING_DISABLED_POLICY_ID = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad";
 const ALL_VIEWER_ORIGIN_REQUEST_POLICY_ID = "216adef6-5c7f-47e4-b989-5492eafa07d3";
 const FUNCTION_RUNTIME = "cloudfront-js-2.0";
 const VIEWER_REQUEST_EVENT = "viewer-request";
+const BASIC_AUTH_REALM = "thanksletter";
 export const ORIGIN_VERIFY_HEADER = "X-Origin-Verify";
 
-export function redirectFunctionCode(redirects: Record<string, string>): string {
-  return `var REDIRECTS = ${JSON.stringify(redirects)};
+export interface BasicAuthCredentials {
+  username: string;
+  password: string;
+}
 
+export function basicAuthorization(credentials: BasicAuthCredentials): string {
+  return `Basic ${Buffer.from(`${credentials.username}:${credentials.password}`).toString("base64")}`;
+}
+
+function basicAuthCode(authorization: string | null): { declaration: string; check: string } {
+  if (authorization === null) {
+    return { declaration: "", check: "" };
+  }
+  return {
+    declaration: `var AUTHORIZATION = ${JSON.stringify(authorization)};
+`,
+    check: `  var authorization = request.headers.authorization ? request.headers.authorization.value : "";
+  if (authorization !== AUTHORIZATION) {
+    return {
+      statusCode: 401,
+      statusDescription: "Unauthorized",
+      headers: { "www-authenticate": { value: ${JSON.stringify(`Basic realm="${BASIC_AUTH_REALM}", charset="UTF-8"`)} } },
+    };
+  }
+`,
+  };
+}
+
+export function viewerRequestFunctionCode(redirects: Record<string, string>, authorization: string | null): string {
+  const basicAuth = basicAuthCode(authorization);
+  return `var REDIRECTS = ${JSON.stringify(redirects)};
+${basicAuth.declaration}
 function queryString(querystring) {
   var parts = [];
   for (var key in querystring) {
@@ -41,14 +71,14 @@ function handler(event) {
   var request = event.request;
   var host = request.headers.host ? request.headers.host.value.toLowerCase() : "";
   var target = REDIRECTS[host];
-  if (!target) {
-    return request;
+  if (target) {
+    return {
+      statusCode: 301,
+      statusDescription: "Moved Permanently",
+      headers: { location: { value: "https://" + target + request.uri + queryString(request.querystring) } },
+    };
   }
-  return {
-    statusCode: 301,
-    statusDescription: "Moved Permanently",
-    headers: { location: { value: "https://" + target + request.uri + queryString(request.querystring) } },
-  };
+${basicAuth.check}  return request;
 }
 `;
 }
@@ -57,6 +87,7 @@ export interface DistributionArgs extends Omit<DistributionSpec, "loadBalancer">
   zoneName: string;
   aliases: string[];
   redirects: Record<string, string>;
+  basicAuthCredentials: pulumi.Input<BasicAuthCredentials> | null;
   certificateArn: pulumi.Input<string>;
   loadBalancerDnsName: pulumi.Input<string>;
   loadBalancerZoneId: pulumi.Input<string>;
@@ -72,6 +103,9 @@ export class Distribution extends pulumi.ComponentResource {
 
   constructor(name: string, args: DistributionArgs, opts?: pulumi.ComponentResourceOptions) {
     super(Distribution.TYPE, name, {}, opts);
+    if (args.basicAuth && args.basicAuthCredentials === null) {
+      throw new Error(`${name} 배포의 Basic 인증 아이디와 비밀번호가 없습니다.`);
+    }
     const child = { parent: this };
 
     const zone = aws.route53.getZoneOutput({ name: args.zoneName, privateZone: false }, child);
@@ -87,20 +121,28 @@ export class Distribution extends pulumi.ComponentResource {
       child,
     );
 
-    const redirectFunction =
-      Object.keys(args.redirects).length === 0
+    const credentials = args.basicAuth ? args.basicAuthCredentials : null;
+    const viewerRequestFunction =
+      Object.keys(args.redirects).length === 0 && credentials === null
         ? null
         : new aws.cloudfront.Function(
-            `${name}-redirect`,
+            `${name}-viewer-request`,
             {
               runtime: FUNCTION_RUNTIME,
-              code: redirectFunctionCode(args.redirects),
+              code:
+                credentials === null
+                  ? viewerRequestFunctionCode(args.redirects, null)
+                  : pulumi
+                      .secret(credentials)
+                      .apply((value) => viewerRequestFunctionCode(args.redirects, basicAuthorization(value))),
               publish: true,
             },
-            child,
+            { ...child, aliases: [{ name: `${name}-redirect` }] },
           );
     const functionAssociations =
-      redirectFunction === null ? [] : [{ eventType: VIEWER_REQUEST_EVENT, functionArn: redirectFunction.arn }];
+      viewerRequestFunction === null
+        ? []
+        : [{ eventType: VIEWER_REQUEST_EVENT, functionArn: viewerRequestFunction.arn }];
 
     const distribution = new aws.cloudfront.Distribution(
       name,

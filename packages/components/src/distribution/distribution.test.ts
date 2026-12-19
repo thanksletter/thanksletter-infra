@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { type MockInputs, recordPulumiMocks } from "../pulumi-mocks";
-import { Distribution, type DistributionArgs, redirectFunctionCode } from "./distribution";
+import { basicAuthorization, Distribution, type DistributionArgs, viewerRequestFunctionCode } from "./distribution";
 
 const GET_ZONE_TOKEN = "aws:route53/getZone:getZone";
 const RECORD_TYPE = "aws:route53/record:Record";
@@ -17,6 +17,8 @@ const ARGS: DistributionArgs = {
   originDomain: "origin.thanksletter.com",
   aliases: ["dev.thanksletter.com"],
   redirects: {},
+  basicAuth: false,
+  basicAuthCredentials: null,
   cachedPaths: ["/_next/static/*", "/images/*"],
   priceClass: "PriceClass_200",
   certificateArn: "arn:aws:acm:us-east-1:000000000000:certificate/edge",
@@ -26,6 +28,8 @@ const ARGS: DistributionArgs = {
   webAclArn: null,
   protect: false,
 };
+
+const CREDENTIALS = { username: "dev-user", password: "dev-password" };
 
 const WEB_ACL_ARN = "arn:aws:wafv2:us-east-1:000000000000:global/webacl/thanksletter-waf-web/0";
 
@@ -229,17 +233,72 @@ describe("CloudFront 배포", () => {
       assert.ok(cachedBehaviorsOf(created).every((behavior) => behavior.functionAssociations?.length === 1));
     });
   });
+
+  describe("Basic 인증을 사용하면", () => {
+    const basicAuthArgs: DistributionArgs = {
+      ...ARGS,
+      basicAuth: true,
+      basicAuthCredentials: CREDENTIALS,
+    };
+
+    it("CloudFront 함수를 하나 생성한다.", async () => {
+      const created = await createDistribution("basic-auth-function", basicAuthArgs);
+
+      assert.equal(created.functions.length, 1);
+    });
+
+    it("함수에 인증 값을 넣는다.", async () => {
+      const created = await createDistribution("basic-auth-code", basicAuthArgs);
+
+      assert.ok(JSON.stringify(created.functions[0].code).includes(basicAuthorization(CREDENTIALS)));
+    });
+
+    it("캐시 경로에도 함수를 연결한다.", async () => {
+      const created = await createDistribution("basic-auth-cached", basicAuthArgs);
+
+      assert.ok(cachedBehaviorsOf(created).every((behavior) => behavior.functionAssociations?.length === 1));
+    });
+  });
+
+  describe("Basic 인증을 사용하는데 인증 값이 없으면", () => {
+    it("오류가 발생한다.", async () => {
+      await recordPulumiMocks({});
+
+      assert.throws(
+        () => new Distribution("basic-auth-missing", { ...ARGS, basicAuth: true }),
+        /basic-auth-missing 배포의 Basic 인증 아이디와 비밀번호가 없습니다/,
+      );
+    });
+  });
 });
 
-interface RedirectResponse {
+interface ViewerResponse {
   statusCode?: number;
-  headers?: { location: { value: string } };
+  headers?: { location?: { value: string }; "www-authenticate"?: { value: string } };
   uri?: string;
 }
 
-function runRedirect(host: string, uri: string, querystring: Record<string, unknown> = {}): RedirectResponse {
-  const handler = new Function(`${redirectFunctionCode({ "www.thanksletter.com": "thanksletter.com" })}\nreturn handler;`)();
-  return handler({ request: { uri, querystring, headers: { host: { value: host } } } });
+interface ViewerRequest {
+  host: string;
+  uri: string;
+  querystring?: Record<string, unknown>;
+  authorization?: string;
+}
+
+const REDIRECTS = { "www.thanksletter.com": "thanksletter.com" };
+const AUTHORIZATION = basicAuthorization(CREDENTIALS);
+
+function runFunction(authorization: string | null, request: ViewerRequest): ViewerResponse {
+  const handler = new Function(`${viewerRequestFunctionCode(REDIRECTS, authorization)}\nreturn handler;`)();
+  const headers: Record<string, { value: string }> = { host: { value: request.host } };
+  if (request.authorization !== undefined) {
+    headers.authorization = { value: request.authorization };
+  }
+  return handler({ request: { uri: request.uri, querystring: request.querystring ?? {}, headers } });
+}
+
+function runRedirect(host: string, uri: string, querystring: Record<string, unknown> = {}): ViewerResponse {
+  return runFunction(null, { host, uri, querystring });
 }
 
 describe("리디렉션 함수", () => {
@@ -249,7 +308,7 @@ describe("리디렉션 함수", () => {
     });
 
     it("경로를 유지해 대상 도메인으로 보낸다.", () => {
-      assert.equal(runRedirect("www.thanksletter.com", "/letter").headers?.location.value, "https://thanksletter.com/letter");
+      assert.equal(runRedirect("www.thanksletter.com", "/letter").headers?.location?.value, "https://thanksletter.com/letter");
     });
 
     it("쿼리 문자열을 유지한다.", () => {
@@ -258,7 +317,7 @@ describe("리디렉션 함수", () => {
         tag: { value: "a", multiValue: [{ value: "a" }, { value: "b" }] },
       });
 
-      assert.equal(response.headers?.location.value, "https://thanksletter.com/login?next=home&tag=a&tag=b");
+      assert.equal(response.headers?.location?.value, "https://thanksletter.com/login?next=home&tag=a&tag=b");
     });
 
     it("대소문자가 달라도 리디렉션한다.", () => {
@@ -269,6 +328,46 @@ describe("리디렉션 함수", () => {
   describe("다른 도메인으로 요청하면", () => {
     it("요청을 그대로 전달한다.", () => {
       assert.equal(runRedirect("thanksletter.com", "/letter").uri, "/letter");
+    });
+  });
+});
+
+describe("Basic 인증 함수", () => {
+  describe("인증 헤더 없이 요청하면", () => {
+    it("401로 응답한다.", () => {
+      assert.equal(runFunction(AUTHORIZATION, { host: "dev.thanksletter.com", uri: "/" }).statusCode, 401);
+    });
+
+    it("브라우저에 Basic 인증을 요청한다.", () => {
+      const response = runFunction(AUTHORIZATION, { host: "dev.thanksletter.com", uri: "/" });
+
+      assert.match(response.headers?.["www-authenticate"]?.value ?? "", /^Basic realm=/);
+    });
+  });
+
+  describe("인증 값이 다르면", () => {
+    it("401로 응답한다.", () => {
+      const wrong = basicAuthorization({ ...CREDENTIALS, password: "wrong-password" });
+      const response = runFunction(AUTHORIZATION, { host: "dev.thanksletter.com", uri: "/", authorization: wrong });
+
+      assert.equal(response.statusCode, 401);
+    });
+  });
+
+  describe("인증 값이 맞으면", () => {
+    it("요청을 그대로 전달한다.", () => {
+      const request = { host: "dev.thanksletter.com", uri: "/letter", authorization: AUTHORIZATION };
+
+      assert.equal(runFunction(AUTHORIZATION, request).uri, "/letter");
+    });
+  });
+
+  describe("리디렉션 도메인으로 인증 값 없이 요청하면", () => {
+    it("인증을 요청하지 않고 301로 리디렉션한다.", () => {
+      const response = runFunction(AUTHORIZATION, { host: "www.thanksletter.com", uri: "/letter" });
+
+      assert.equal(response.statusCode, 301);
+      assert.equal(response.headers?.location?.value, "https://thanksletter.com/letter");
     });
   });
 });

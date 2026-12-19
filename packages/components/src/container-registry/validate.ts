@@ -1,4 +1,4 @@
-import { ConfigErrors, FieldReader, readNamedEntries } from "../validation";
+import { FieldReader, parseNamedSpecs } from "../validation";
 import {
   COUNT_TYPE,
   COUNT_UNIT,
@@ -104,22 +104,12 @@ function parseLifecycleRules(reader: FieldReader): LifecycleRuleSpec[] {
 }
 
 export function parseRepositoriesSpec(value: unknown, path = "repositories"): RepositoriesSpec {
-  const errors = new ConfigErrors();
-  const specs: RepositoriesSpec = {};
-  for (const [name, entry] of readNamedEntries(value, path, errors)) {
-    const reader = FieldReader.of(entry, `${path}.${name}`, REPOSITORY_KEYS, errors);
-    if (reader === null) {
-      continue;
-    }
-    specs[name] = {
-      imageTagMutability: reader.has(REPOSITORY_KEY.imageTagMutability)
-        ? reader.oneOf(REPOSITORY_KEY.imageTagMutability, IMAGE_TAG_MUTABILITIES)
-        : IMAGE_TAG_MUTABILITIES[0],
-      scanOnPush: reader.boolean(REPOSITORY_KEY.scanOnPush, DEFAULT_SCAN_ON_PUSH),
-      lifecycleRules: parseLifecycleRules(reader),
-      protect: reader.boolean(REPOSITORY_KEY.protect, DEFAULT_PROTECT),
-    };
-  }
-  errors.throwIfAny(ERROR_TITLE);
-  return specs;
+  return parseNamedSpecs(value, path, REPOSITORY_KEYS, ERROR_TITLE, (reader) => ({
+    imageTagMutability: reader.has(REPOSITORY_KEY.imageTagMutability)
+      ? reader.oneOf(REPOSITORY_KEY.imageTagMutability, IMAGE_TAG_MUTABILITIES)
+      : IMAGE_TAG_MUTABILITIES[0],
+    scanOnPush: reader.boolean(REPOSITORY_KEY.scanOnPush, DEFAULT_SCAN_ON_PUSH),
+    lifecycleRules: parseLifecycleRules(reader),
+    protect: reader.boolean(REPOSITORY_KEY.protect, DEFAULT_PROTECT),
+  }));
 }

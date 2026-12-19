@@ -22,6 +22,8 @@ const DISTRIBUTION = {
 
 const TOKEN = "a".repeat(32);
 
+const BASIC_AUTH_SECRET = { originVerifyToken: TOKEN, basicAuthUsername: "dev-user", basicAuthPassword: "dev-password" };
+
 const CERTIFICATE = parseCertificateSpec({
   zoneName: "thanksletter.com",
   domainName: "thanksletter.com",
@@ -35,7 +37,7 @@ const LOAD_BALANCERS = parseLoadBalancersSpec({
 
 function environmentsWith(dns: Record<string, unknown>) {
   return parseEnvironmentsSpec({
-    dev: { dns: { zoneName: "thanksletter.com", loadBalancer: "public", records: ["dev.thanksletter.com"], ...dns } },
+    dev: { dns: [{ zoneName: "thanksletter.com", loadBalancer: "public", records: ["dev.thanksletter.com"], ...dns }] },
   });
 }
 
@@ -50,7 +52,27 @@ describe("CloudFront 배포 설정", () => {
     it("삭제 보호를 비활성화한다.", () => {
       const distributions = parseDistributionsSpec({ web: DISTRIBUTION });
 
-      assert.deepEqual(distributions.web, { ...DISTRIBUTION, protect: false });
+      assert.equal(distributions.web.protect, false);
+    });
+
+    it("Basic 인증을 사용하지 않는다.", () => {
+      const distributions = parseDistributionsSpec({ web: DISTRIBUTION });
+
+      assert.equal(distributions.web.basicAuth, false);
+    });
+  });
+
+  describe("캐시 경로를 지정하지 않으면", () => {
+    it("모든 경로를 캐시하지 않도록 빈 목록으로 읽는다.", () => {
+      const withoutCachedPaths = {
+        loadBalancer: DISTRIBUTION.loadBalancer,
+        originDomain: DISTRIBUTION.originDomain,
+        priceClass: DISTRIBUTION.priceClass,
+      };
+
+      const distributions = parseDistributionsSpec({ web: withoutCachedPaths });
+
+      assert.deepEqual(distributions.web.cachedPaths, []);
     });
   });
 
@@ -164,6 +186,38 @@ describe("CloudFront 배포 참조 검증", () => {
     });
   });
 
+  describe("리디렉션 도메인이 와일드카드 인증서의 두 단계 하위 도메인이면", () => {
+    it("오류가 발생한다.", () => {
+      const distributions = parseDistributionsSpec({ web: DISTRIBUTION });
+      const references = {
+        ...REFERENCES,
+        environments: environmentsWith({ distribution: "web", redirects: ["www.dev.thanksletter.com"] }),
+      };
+
+      assert.throws(
+        () => validateDistributionsSpec(distributions, references),
+        /distributions\.web: www\.dev\.thanksletter\.com 는 인증서에 포함되지 않은 도메인입니다/,
+      );
+    });
+  });
+
+  describe("두 단계 하위 리디렉션 도메인을 인증서 SAN에 추가하면", () => {
+    it("오류가 발생하지 않는다.", () => {
+      const distributions = parseDistributionsSpec({ web: DISTRIBUTION });
+      const references = {
+        ...REFERENCES,
+        certificate: parseCertificateSpec({
+          zoneName: "thanksletter.com",
+          domainName: "thanksletter.com",
+          subjectAlternativeNames: ["*.thanksletter.com", "www.dev.thanksletter.com"],
+        }),
+        environments: environmentsWith({ distribution: "web", redirects: ["www.dev.thanksletter.com"] }),
+      };
+
+      assert.doesNotThrow(() => validateDistributionsSpec(distributions, references));
+    });
+  });
+
   describe("원본 도메인을 서비스 도메인과 같게 지정하면", () => {
     it("오류가 발생한다.", () => {
       const distributions = parseDistributionsSpec({ web: { ...DISTRIBUTION, originDomain: "dev.thanksletter.com" } });
@@ -186,6 +240,21 @@ describe("CloudFront 배포 참조 검증", () => {
     });
   });
 
+  describe("한 환경의 여러 DNS 설정이 각각 다른 배포를 가리키면", () => {
+    it("배포마다 자기 레코드만 별칭으로 사용한다.", () => {
+      const environments = parseEnvironmentsSpec({
+        dev: {
+          dns: [
+            { zoneName: "thanksletter.com", loadBalancer: "public", distribution: "web", records: ["dev.thanksletter.com"] },
+            { zoneName: "thanksletter.com", loadBalancer: "public", distribution: "api", records: ["api-dev.thanksletter.com"] },
+          ],
+        },
+      });
+
+      assert.deepEqual(distributionAliases(environments, "api"), ["api-dev.thanksletter.com"]);
+    });
+  });
+
   describe("환경 DNS가 없는 배포를 가리키면", () => {
     it("오류가 발생한다.", () => {
       const distributions = parseDistributionsSpec({ web: DISTRIBUTION });
@@ -196,7 +265,7 @@ describe("CloudFront 배포 참조 검증", () => {
             ...REFERENCES,
             environments: environmentsWith({ distribution: "admin" }),
           }),
-        /environments\.dev\.dns\.distribution: admin 배포가 없습니다/,
+        /environments\.dev\.dns\[0\]\.distribution: admin 배포가 없습니다/,
       );
     });
   });
@@ -216,7 +285,42 @@ describe("CloudFront 배포 비밀 설정", () => {
     it("그대로 읽는다.", () => {
       const secrets = parseDistributionSecretsSpec({ web: { originVerifyToken: TOKEN } });
 
-      assert.deepEqual(secrets.web, { originVerifyToken: TOKEN });
+      assert.deepEqual(secrets.web, { originVerifyToken: TOKEN, basicAuthUsername: null, basicAuthPassword: null });
+    });
+  });
+
+  describe("Basic 인증 아이디와 비밀번호를 지정하면", () => {
+    it("그대로 읽는다.", () => {
+      const secrets = parseDistributionSecretsSpec({ web: { ...BASIC_AUTH_SECRET } });
+
+      assert.deepEqual(secrets.web, BASIC_AUTH_SECRET);
+    });
+  });
+
+  describe("Basic 인증 아이디만 지정하면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => parseDistributionSecretsSpec({ web: { originVerifyToken: TOKEN, basicAuthUsername: "dev-user" } }),
+        /distributionSecrets\.web: Basic 인증 아이디와 비밀번호를 함께 지정해야 합니다/,
+      );
+    });
+  });
+
+  describe("Basic 인증 비밀번호가 8자보다 짧으면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => parseDistributionSecretsSpec({ web: { ...BASIC_AUTH_SECRET, basicAuthPassword: "short" } }),
+        /distributionSecrets\.web\.basicAuthPassword: 공백을 제외한 ASCII 문자 8~128자여야 합니다/,
+      );
+    });
+  });
+
+  describe("Basic 인증 아이디에 콜론이 있으면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => parseDistributionSecretsSpec({ web: { ...BASIC_AUTH_SECRET, basicAuthUsername: "dev:user" } }),
+        /distributionSecrets\.web\.basicAuthUsername: 영문, 숫자, 점, 밑줄, 하이픈 3~64자여야 합니다/,
+      );
     });
   });
 
@@ -237,6 +341,30 @@ describe("CloudFront 배포 비밀 설정", () => {
       assert.throws(
         () => validateDistributionSecretsSpec(secrets, distributions),
         /distributionSecrets\.web: web 배포의 비밀 설정을 지정해야 합니다/,
+      );
+    });
+  });
+
+  describe("Basic 인증을 사용하는 배포에 아이디와 비밀번호가 없으면", () => {
+    it("오류가 발생한다.", () => {
+      const distributions = parseDistributionsSpec({ web: { ...DISTRIBUTION, basicAuth: true } });
+      const secrets = parseDistributionSecretsSpec({ web: { originVerifyToken: TOKEN } });
+
+      assert.throws(
+        () => validateDistributionSecretsSpec(secrets, distributions),
+        /distributionSecrets\.web: web 배포의 Basic 인증 아이디와 비밀번호를 지정해야 합니다/,
+      );
+    });
+  });
+
+  describe("Basic 인증을 사용하지 않는 배포에 아이디와 비밀번호가 있으면", () => {
+    it("오류가 발생한다.", () => {
+      const distributions = parseDistributionsSpec({ web: DISTRIBUTION });
+      const secrets = parseDistributionSecretsSpec({ web: { ...BASIC_AUTH_SECRET } });
+
+      assert.throws(
+        () => validateDistributionSecretsSpec(secrets, distributions),
+        /distributionSecrets\.web: web 배포는 Basic 인증을 사용하지 않습니다/,
       );
     });
   });

@@ -26,7 +26,7 @@ export interface AssumeRolePolicyStatement {
   Effect: "Allow";
   Principal: { Federated: string };
   Action: "sts:AssumeRoleWithWebIdentity";
-  Condition: { StringEquals: { [AUDIENCE_KEY]: string; [SUBJECT_KEY]: string[] } };
+  Condition: { StringEquals: { [AUDIENCE_KEY]: string }; StringLike: { [SUBJECT_KEY]: string[] } };
 }
 
 export interface AssumeRolePolicyDocument {
@@ -60,8 +60,8 @@ export function assumeRolePolicyDocument(
         Principal: { Federated: providerArn },
         Action: "sts:AssumeRoleWithWebIdentity",
         Condition: {
-          StringEquals: {
-            [AUDIENCE_KEY]: GITHUB_OIDC_AUDIENCE,
+          StringEquals: { [AUDIENCE_KEY]: GITHUB_OIDC_AUDIENCE },
+          StringLike: {
             [SUBJECT_KEY]: [
               ...branches.map((branch) => branchSubject(repository, branch)),
               ...environments.map((environment) => environmentSubject(repository, environment)),
@@ -90,12 +90,14 @@ export interface EcsDeployTargets {
   repositoryArns: pulumi.Input<string>[];
   serviceArns: pulumi.Input<string>[];
   executionRoleArns: pulumi.Input<string>[];
+  taskRoleArns: pulumi.Input<string>[];
 }
 
 export interface ResolvedEcsDeployTargets {
   repositoryArns: string[];
   serviceArns: string[];
   executionRoleArns: string[];
+  taskRoleArns: string[];
 }
 
 function serviceDeployStatements(targets: ResolvedEcsDeployTargets): PolicyStatement[] {
@@ -108,7 +110,7 @@ function serviceDeployStatements(targets: ResolvedEcsDeployTargets): PolicyState
     {
       Effect: "Allow",
       Action: ["iam:PassRole"],
-      Resource: targets.executionRoleArns,
+      Resource: [...targets.executionRoleArns, ...targets.taskRoleArns],
       Condition: { StringEquals: { "iam:PassedToService": ECS_TASKS_SERVICE } },
     },
   ];
@@ -210,9 +212,10 @@ export class GithubActionsRole extends pulumi.ComponentResource {
                   pulumi.all(targets.repositoryArns),
                   pulumi.all(targets.serviceArns),
                   pulumi.all(targets.executionRoleArns),
+                  pulumi.all(targets.taskRoleArns),
                 ])
-                .apply(([repositoryArns, serviceArns, executionRoleArns]) =>
-                  ecsDeployPolicyDocument({ repositoryArns, serviceArns, executionRoleArns }),
+                .apply(([repositoryArns, serviceArns, executionRoleArns, taskRoleArns]) =>
+                  ecsDeployPolicyDocument({ repositoryArns, serviceArns, executionRoleArns, taskRoleArns }),
                 ),
             },
             kept,

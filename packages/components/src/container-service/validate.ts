@@ -5,18 +5,21 @@ import { ENVS, type Env, isEnv } from "../env";
 import type { EnvironmentsSpec } from "../environment";
 import type { LoadBalancersSpec } from "../load-balancer";
 import type { NetworkSpec } from "../network";
-import { ConfigErrors, FieldReader, isFields, readNamedEntries } from "../validation";
-import type { ContainerPortsSpec, ServiceEnvironmentSpec, ServicesSpec, ServiceSpec } from "./spec";
+import type { BucketsSpec } from "../storage";
+import { ConfigErrors, FieldReader, parseNamedSpecs, readLogRetentionDays, readNamedEntries } from "../validation";
+import {
+  type ContainerPortsSpec,
+  DEPLOYMENT_STRATEGIES,
+  type ServiceEnvironmentSpec,
+  type ServicesSpec,
+  type ServiceSpec,
+} from "./spec";
 
 const ERROR_TITLE = "컨테이너 서비스 설정이 올바르지 않습니다";
 const PORTS_ERROR_TITLE = "컨테이너 포트 설정이 올바르지 않습니다";
 const CONTAINER_PORT = { min: 1, max: 65535, fallback: 1 };
 const DESIRED_COUNT = { min: 0, max: 10, fallback: 1 };
 const LISTENER_PRIORITY = { min: 1, max: 50000, fallback: 1 };
-const DEFAULT_LOG_RETENTION_DAYS = 7;
-export const LOG_RETENTION_DAYS = [
-  1, 3, 5, 7, 14, 30, 60, 90, 120, 150, 180, 365, 400, 545, 731, 1096, 1827, 2192, 2557, 2922, 3288, 3653,
-];
 const FARGATE_MEMORY: ReadonlyMap<number, readonly number[]> = new Map([
   [256, [512, 1024, 2048]],
   [512, steps(1024, 4096, 1024)],
@@ -32,6 +35,11 @@ const MAX_HOST_LENGTH = 128;
 const HOST_PATTERN = /^(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$/;
 const WILDCARD_PREFIX = "*.";
 const DEFAULT_PROTECT = false;
+const DEFAULT_DEPLOYMENT_STRATEGY = "rolling";
+const BAKE_TIME_MINUTES = { min: 0, max: 1440, fallback: 5 };
+const OPTIONAL_LIST = 0;
+const VARIABLE_NAME_PATTERN = /^[A-Z][A-Z0-9_]*$/;
+export const RESERVED_VARIABLES = ["PORT"];
 const NAT_EGRESS = "nat";
 
 const SERVICE_KEY = {
@@ -42,6 +50,9 @@ const SERVICE_KEY = {
   cpu: "cpu",
   memory: "memory",
   logRetentionDays: "logRetentionDays",
+  deploymentStrategy: "deploymentStrategy",
+  bakeTimeMinutes: "bakeTimeMinutes",
+  secretVariables: "secretVariables",
   environments: "environments",
   protect: "protect",
 } as const satisfies { [K in keyof ServiceSpec]-?: K };
@@ -49,6 +60,8 @@ const SERVICE_KEYS: readonly string[] = Object.values(SERVICE_KEY);
 
 const ENVIRONMENT_KEY = {
   desiredCount: "desiredCount",
+  buckets: "buckets",
+  bakeTimeMinutes: "bakeTimeMinutes",
   hosts: "hosts",
   listenerPriority: "listenerPriority",
 } as const satisfies { [K in keyof ServiceEnvironmentSpec]-?: K };
@@ -92,14 +105,6 @@ function parseTaskSize(reader: FieldReader): { cpu: number; memory: number } {
   return { cpu, memory };
 }
 
-function parseLogRetentionDays(reader: FieldReader): number {
-  const days = reader.integer(SERVICE_KEY.logRetentionDays, { ...ANY_INTEGER, fallback: DEFAULT_LOG_RETENTION_DAYS });
-  if (!LOG_RETENTION_DAYS.includes(days)) {
-    reader.errors.add(`${reader.at(SERVICE_KEY.logRetentionDays)}: ${LOG_RETENTION_DAYS.join(", ")} 중 하나여야 합니다.`);
-  }
-  return days;
-}
-
 function parseHosts(reader: FieldReader): string[] {
   const at = reader.at(ENVIRONMENT_KEY.hosts);
   const hosts = reader.stringList(ENVIRONMENT_KEY.hosts, MIN_HOSTS).map(normalizeDomain);
@@ -114,7 +119,33 @@ function parseHosts(reader: FieldReader): string[] {
   return hosts;
 }
 
-function parseEnvironments(reader: FieldReader, entry: Record<string, unknown>): Map<Env, ServiceEnvironmentSpec> {
+function parseDeploymentStrategy(reader: FieldReader): ServiceSpec["deploymentStrategy"] {
+  return reader.has(SERVICE_KEY.deploymentStrategy)
+    ? reader.oneOf(SERVICE_KEY.deploymentStrategy, DEPLOYMENT_STRATEGIES)
+    : DEFAULT_DEPLOYMENT_STRATEGY;
+}
+
+function parseSecretVariables(reader: FieldReader): string[] {
+  const at = reader.at(SERVICE_KEY.secretVariables);
+  const names = reader.stringList(SERVICE_KEY.secretVariables, OPTIONAL_LIST);
+  names.forEach((variable, index) => {
+    if (!VARIABLE_NAME_PATTERN.test(variable)) {
+      reader.errors.add(`${at}[${index}]: ${variable} 는 영문 대문자, 숫자, 밑줄로 된 환경 변수 이름이어야 합니다.`);
+    } else if (RESERVED_VARIABLES.includes(variable)) {
+      reader.errors.add(`${at}[${index}]: ${variable} 는 서비스가 직접 지정하는 환경 변수입니다.`);
+    }
+  });
+  if (new Set(names).size !== names.length) {
+    reader.errors.add(`${at}: 중복된 환경 변수가 있습니다.`);
+  }
+  return names;
+}
+
+function parseEnvironments(
+  reader: FieldReader,
+  entry: Record<string, unknown>,
+  bakeTimeMinutes: number,
+): Map<Env, ServiceEnvironmentSpec> {
   const path = reader.at(SERVICE_KEY.environments);
   const environments = new Map<Env, ServiceEnvironmentSpec>();
   for (const [name, value] of readNamedEntries(entry[SERVICE_KEY.environments], path, reader.errors)) {
@@ -130,32 +161,45 @@ function parseEnvironments(reader: FieldReader, entry: Record<string, unknown>):
       desiredCount: envReader.integer(ENVIRONMENT_KEY.desiredCount, DESIRED_COUNT),
       hosts: parseHosts(envReader),
       listenerPriority: requiredInteger(envReader, ENVIRONMENT_KEY.listenerPriority, LISTENER_PRIORITY),
+      buckets: envReader.stringList(ENVIRONMENT_KEY.buckets, 0),
+      bakeTimeMinutes: envReader.integer(ENVIRONMENT_KEY.bakeTimeMinutes, { ...BAKE_TIME_MINUTES, fallback: bakeTimeMinutes }),
     });
   }
   return environments;
 }
 
 export function parseServicesSpec(value: unknown, path = "services"): ServicesSpec {
-  const errors = new ConfigErrors();
-  const specs: ServicesSpec = {};
-  for (const [name, entry] of readNamedEntries(value, path, errors)) {
-    const reader = FieldReader.of(entry, `${path}.${name}`, SERVICE_KEYS, errors);
-    if (reader === null || !isFields(entry)) {
-      continue;
-    }
-    specs[name] = {
-      repository: reader.string(SERVICE_KEY.repository),
-      loadBalancer: reader.string(SERVICE_KEY.loadBalancer),
-      subnetGroup: reader.string(SERVICE_KEY.subnetGroup),
-      healthCheckPath: parseHealthCheckPath(reader),
-      ...parseTaskSize(reader),
-      logRetentionDays: parseLogRetentionDays(reader),
-      environments: parseEnvironments(reader, entry),
-      protect: reader.boolean(SERVICE_KEY.protect, DEFAULT_PROTECT),
+  return parseNamedSpecs(value, path, SERVICE_KEYS, ERROR_TITLE, (reader, entry) => {
+    const bakeTimeMinutes = reader.integer(SERVICE_KEY.bakeTimeMinutes, BAKE_TIME_MINUTES);
+    return {
+    repository: reader.string(SERVICE_KEY.repository),
+    loadBalancer: reader.string(SERVICE_KEY.loadBalancer),
+    subnetGroup: reader.string(SERVICE_KEY.subnetGroup),
+    healthCheckPath: parseHealthCheckPath(reader),
+    ...parseTaskSize(reader),
+    logRetentionDays: readLogRetentionDays(reader, SERVICE_KEY.logRetentionDays),
+    deploymentStrategy: parseDeploymentStrategy(reader),
+    bakeTimeMinutes,
+    secretVariables: parseSecretVariables(reader),
+    environments: parseEnvironments(reader, entry, bakeTimeMinutes),
+    protect: reader.boolean(SERVICE_KEY.protect, DEFAULT_PROTECT),
     };
+  });
+}
+
+export function validateServiceBuckets(specs: ServicesSpec, buckets: BucketsSpec, path = "services"): void {
+  const errors = new ConfigErrors();
+  for (const [name, spec] of Object.entries(specs)) {
+    for (const [env, environment] of spec.environments) {
+      const at = `${path}.${name}.${SERVICE_KEY.environments}.${env}.${ENVIRONMENT_KEY.buckets}`;
+      for (const bucket of environment.buckets) {
+        if (!(bucket in buckets)) {
+          errors.add(`${at}: ${bucket} 버킷이 없습니다.`);
+        }
+      }
+    }
   }
   errors.throwIfAny(ERROR_TITLE);
-  return specs;
 }
 
 export interface ServiceReferences {
@@ -207,7 +251,7 @@ export function validateServicesSpec(specs: ServicesSpec, references: ServiceRef
         priorityOwners.set(priorityKey, owner);
       }
 
-      const dns = references.environments.get(env)?.dns ?? null;
+      const dnsList = references.environments.get(env)?.dns ?? [];
       for (const host of environment.hosts) {
         const hostAt = `${envAt}.${ENVIRONMENT_KEY.hosts}`;
         const hostOwner = hostOwners.get(host);
@@ -219,7 +263,8 @@ export function validateServicesSpec(specs: ServicesSpec, references: ServiceRef
         if (!coversHost(references.certificate, host)) {
           errors.add(`${hostAt}: ${host} 는 인증서에 포함되지 않은 도메인입니다.`);
         }
-        if (dns === null || !dns.records.includes(host)) {
+        const dns = dnsList.find((candidate) => candidate.records.includes(host));
+        if (dns === undefined) {
           errors.add(`${hostAt}: ${host} 는 ${env} 환경의 DNS 레코드가 아닙니다.`);
         } else if (dns.loadBalancer !== spec.loadBalancer) {
           errors.add(`${hostAt}: ${host} 레코드는 ${dns.loadBalancer} 로드 밸런서를 가리킵니다.`);
