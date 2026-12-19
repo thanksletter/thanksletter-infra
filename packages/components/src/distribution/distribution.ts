@@ -18,6 +18,7 @@ const NO_GEO_RESTRICTION = "none";
 const CACHING_OPTIMIZED_POLICY_ID = "658327ea-f89d-4fab-a63d-7e88639e58f6";
 const CACHING_DISABLED_POLICY_ID = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad";
 const ALL_VIEWER_ORIGIN_REQUEST_POLICY_ID = "216adef6-5c7f-47e4-b989-5492eafa07d3";
+const ALL_VIEWER_EXCEPT_HOST_ORIGIN_REQUEST_POLICY_ID = "b689b0a8-53d0-40ab-baf2-68738e2966ac";
 const FUNCTION_RUNTIME = "cloudfront-js-2.0";
 const VIEWER_REQUEST_EVENT = "viewer-request";
 const BASIC_AUTH_REALM = "thanksletter";
@@ -83,7 +84,17 @@ ${basicAuth.check}  return request;
 `;
 }
 
-export interface DistributionArgs extends Omit<DistributionSpec, "loadBalancer"> {
+export interface PathOrigin {
+  path: string;
+  domain: string;
+}
+
+export function pathOriginId(domain: string): string {
+  return `path-origin-${domain}`;
+}
+
+export interface DistributionArgs extends Omit<DistributionSpec, "loadBalancer" | "pathOrigins"> {
+  pathOrigins: PathOrigin[];
   zoneName: string;
   aliases: string[];
   redirects: Record<string, string>;
@@ -164,6 +175,16 @@ export class Distribution extends pulumi.ComponentResource {
             },
             customHeaders: [{ name: ORIGIN_VERIFY_HEADER, value: args.originVerifyToken }],
           },
+          ...[...new Set(args.pathOrigins.map((pathOrigin) => pathOrigin.domain))].map((domain) => ({
+            originId: pathOriginId(domain),
+            domainName: domain,
+            customOriginConfig: {
+              httpPort: HTTP_PORT,
+              httpsPort: HTTPS_PORT,
+              originProtocolPolicy: HTTPS_ONLY,
+              originSslProtocols: ORIGIN_SSL_PROTOCOLS,
+            },
+          })),
         ],
         defaultCacheBehavior: {
           targetOriginId: ORIGIN_ID,
@@ -175,7 +196,19 @@ export class Distribution extends pulumi.ComponentResource {
           compress: true,
           functionAssociations,
         },
-        orderedCacheBehaviors: args.cachedPaths.map((pathPattern) => ({
+        orderedCacheBehaviors: [
+          ...args.pathOrigins.map((pathOrigin) => ({
+            pathPattern: pathOrigin.path,
+            targetOriginId: pathOriginId(pathOrigin.domain),
+            viewerProtocolPolicy: REDIRECT_TO_HTTPS,
+            allowedMethods: ALL_METHODS,
+            cachedMethods: READ_METHODS,
+            cachePolicyId: CACHING_DISABLED_POLICY_ID,
+            originRequestPolicyId: ALL_VIEWER_EXCEPT_HOST_ORIGIN_REQUEST_POLICY_ID,
+            compress: false,
+            functionAssociations,
+          })),
+          ...args.cachedPaths.map((pathPattern) => ({
           pathPattern,
           targetOriginId: ORIGIN_ID,
           viewerProtocolPolicy: REDIRECT_TO_HTTPS,
@@ -185,7 +218,8 @@ export class Distribution extends pulumi.ComponentResource {
           originRequestPolicyId: ALL_VIEWER_ORIGIN_REQUEST_POLICY_ID,
           compress: true,
           functionAssociations,
-        })),
+          })),
+        ],
         viewerCertificate: {
           acmCertificateArn: args.certificateArn,
           sslSupportMethod: SNI_ONLY,
