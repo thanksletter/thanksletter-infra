@@ -70,7 +70,7 @@ config:
         - /_next/static/*
         - /images/*
       pathOrigins:
-        - path: /api/rolling-papers/*/realtime
+        - path: /api/rolling-papers/*/cursors
           distribution: api-dev
     web-prod:
       loadBalancer: public
@@ -81,7 +81,7 @@ config:
         - /_next/static/*
         - /images/*
       pathOrigins:
-        - path: /api/rolling-papers/*/realtime
+        - path: /api/rolling-papers/*/cursors
           distribution: api-prod
     api-dev:
       loadBalancer: public
@@ -370,7 +370,7 @@ config:
     db-access:
       bastions:
         - db
-      sessionHours: 8
+      sessionHours: 12
   thanksletter:accessUsers:
     jun:
       groups:
