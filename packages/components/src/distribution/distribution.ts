@@ -206,7 +206,6 @@ export class Distribution extends pulumi.ComponentResource {
             cachePolicyId: CACHING_DISABLED_POLICY_ID,
             originRequestPolicyId: ALL_VIEWER_EXCEPT_HOST_ORIGIN_REQUEST_POLICY_ID,
             compress: false,
-            functionAssociations,
           })),
           ...args.cachedPaths.map((pathPattern) => ({
           pathPattern,
