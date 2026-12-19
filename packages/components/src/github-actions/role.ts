@@ -20,6 +20,7 @@ const ECR_PUSH_ACTIONS = [
 ];
 const TASK_DEFINITION_ACTIONS = ["ecs:DescribeTaskDefinition", "ecs:RegisterTaskDefinition"];
 const SERVICE_ACTIONS = ["ecs:DescribeServices", "ecs:UpdateService"];
+const IAM_READ_ACTIONS = ["iam:Get*", "iam:List*", "iam:CreateServiceLinkedRole"];
 
 export interface AssumeRolePolicyStatement {
   Effect: "Allow";
@@ -127,6 +128,24 @@ export function ecsDeployPolicyDocument(targets: ResolvedEcsDeployTargets): stri
   return JSON.stringify(document);
 }
 
+export function iamManagementPolicyDocument(namePrefix: string): string {
+  return JSON.stringify({
+    Version: POLICY_VERSION,
+    Statement: [
+      {
+        Effect: "Allow",
+        Action: ["iam:*"],
+        Resource: [
+          `arn:aws:iam::*:role/${namePrefix}*`,
+          `arn:aws:iam::*:policy/${namePrefix}*`,
+          `arn:aws:iam::*:oidc-provider/${GITHUB_OIDC_HOST}`,
+        ],
+      },
+      { Effect: "Allow", Action: IAM_READ_ACTIONS, Resource: ANY_RESOURCE },
+    ],
+  });
+}
+
 export interface GithubActionsRoleArgs extends Omit<GithubActionsRoleSpec, "ecsDeploy"> {
   roleName: string;
   providerArn: pulumi.Input<string>;
@@ -139,6 +158,7 @@ export class GithubActionsRole extends pulumi.ComponentResource {
   readonly role: aws.iam.Role;
   readonly policyAttachments: aws.iam.RolePolicyAttachment[];
   readonly ecsDeployPolicy: aws.iam.RolePolicy | null;
+  readonly iamManagementPolicy: aws.iam.RolePolicy | null;
   readonly arn: pulumi.Output<string>;
   readonly roleName: pulumi.Output<string>;
 
@@ -169,6 +189,15 @@ export class GithubActionsRole extends pulumi.ComponentResource {
           kept,
         ),
     );
+
+    this.iamManagementPolicy =
+      args.iamNamePrefix === null
+        ? null
+        : new aws.iam.RolePolicy(
+            `${name}-iam`,
+            { role: role.name, policy: iamManagementPolicyDocument(args.iamNamePrefix) },
+            kept,
+          );
 
     const targets = args.ecsDeployTargets;
     this.ecsDeployPolicy =
