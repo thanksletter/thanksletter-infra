@@ -11,6 +11,7 @@ const ZONE_ID = "Z000000000";
 const CACHING_OPTIMIZED = "658327ea-f89d-4fab-a63d-7e88639e58f6";
 const CACHING_DISABLED = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad";
 const ALL_VIEWER = "216adef6-5c7f-47e4-b989-5492eafa07d3";
+const SECURITY_HEADERS = "67f7725c-6f97-4210-82d7-5512b31e9d03";
 const ALL_VIEWER_EXCEPT_HOST = "b689b0a8-53d0-40ab-baf2-68738e2966ac";
 const CURSOR_PATH = "/api/rolling-papers/*/cursors";
 const API_DOMAIN = "api-dev.thanksletter.com";
@@ -51,6 +52,7 @@ interface Behavior {
   allowedMethods: string[];
   cachePolicyId: string;
   originRequestPolicyId: string;
+  responseHeadersPolicyId: string;
   viewerProtocolPolicy: string;
 }
 
@@ -129,6 +131,17 @@ describe("CloudFront 배포", () => {
       const created = await createDistribution("default-https");
 
       assert.equal(defaultBehaviorOf(created).viewerProtocolPolicy, "redirect-to-https");
+    });
+  });
+
+  describe("보안 헤더", () => {
+    it("모든 응답에 보안 헤더 정책을 적용한다.", async () => {
+      const created = await createDistribution("security-headers");
+
+      assert.deepEqual(
+        [defaultBehaviorOf(created), ...cachedBehaviorsOf(created)].map((behavior) => behavior.responseHeadersPolicyId),
+        [SECURITY_HEADERS, SECURITY_HEADERS, SECURITY_HEADERS],
+      );
     });
   });
 
