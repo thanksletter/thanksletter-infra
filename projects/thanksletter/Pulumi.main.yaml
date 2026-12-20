@@ -72,6 +72,8 @@ config:
       pathOrigins:
         - path: /api/rolling-papers/*/cursors
           distribution: api-dev
+        - path: /api/notifications/connections
+          distribution: api-dev
     web-prod:
       loadBalancer: public
       originDomain: origin.thanksletter.com
@@ -82,6 +84,8 @@ config:
         - /images/*
       pathOrigins:
         - path: /api/rolling-papers/*/cursors
+          distribution: api-prod
+        - path: /api/notifications/connections
           distribution: api-prod
     api-dev:
       loadBalancer: public
