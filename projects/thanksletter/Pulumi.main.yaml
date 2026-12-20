@@ -160,6 +160,7 @@ config:
           - PUT
         allowedHeaders:
           - Content-Type
+          - If-None-Match
       protect: false
       retainOnDelete: false
     prod-note-photos:
