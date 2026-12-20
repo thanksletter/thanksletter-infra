@@ -10,6 +10,7 @@ export interface GithubActionsRoleSpec {
   branches: string[];
   environments: string[];
   managedPolicies: string[];
+  iamNamePrefix: string | null;
   ecsDeploy: EcsDeploySpec | null;
   maxSessionHours: number;
   protect: boolean;

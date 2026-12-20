@@ -9,6 +9,7 @@ const REPOSITORY_PATTERN = /^[A-Za-z0-9_.-]+@[0-9]+\/[A-Za-z0-9_.-]+@[0-9]+$/;
 const BRANCH_PATTERN = /^[A-Za-z0-9._\/-]+\*?$/;
 const MANAGED_POLICY_PATTERN = /^[A-Za-z0-9+=,.@_-]+$/;
 const ENVIRONMENT_PATTERN = /^[A-Za-z0-9._-]+$/;
+const IAM_NAME_PREFIX_PATTERN = /^[A-Za-z0-9+=,.@_-]+-$/;
 const OPTIONAL_LIST = 0;
 const MIN_ECS_DEPLOY_ITEMS = 1;
 const MAX_SESSION_HOURS = { min: 1, max: 12, fallback: 1 };
@@ -19,6 +20,7 @@ const ROLE_KEY = {
   branches: "branches",
   environments: "environments",
   managedPolicies: "managedPolicies",
+  iamNamePrefix: "iamNamePrefix",
   ecsDeploy: "ecsDeploy",
   maxSessionHours: "maxSessionHours",
   protect: "protect",
@@ -84,6 +86,10 @@ export function parseGithubActionsRolesSpec(value: unknown, path = "githubAction
     }
     const managedPolicies = reader.stringList(ROLE_KEY.managedPolicies, OPTIONAL_LIST);
     checkEach(managedPolicies, MANAGED_POLICY_PATTERN, reader.at(ROLE_KEY.managedPolicies), "관리형 정책", reader.errors);
+    const iamNamePrefix = reader.has(ROLE_KEY.iamNamePrefix) ? reader.string(ROLE_KEY.iamNamePrefix) : null;
+    if (iamNamePrefix !== null && !IAM_NAME_PREFIX_PATTERN.test(iamNamePrefix)) {
+      reader.errors.add(`${reader.at(ROLE_KEY.iamNamePrefix)}: ${iamNamePrefix} 는 하이픈으로 끝나는 IAM 이름 접두어가 아닙니다.`);
+    }
     const ecsDeploy = reader.has(ROLE_KEY.ecsDeploy)
       ? parseEcsDeploy(entry[ROLE_KEY.ecsDeploy], reader.at(ROLE_KEY.ecsDeploy), reader.errors)
       : null;
@@ -95,6 +101,7 @@ export function parseGithubActionsRolesSpec(value: unknown, path = "githubAction
       branches,
       environments,
       managedPolicies,
+      iamNamePrefix,
       ecsDeploy,
       maxSessionHours: reader.integer(ROLE_KEY.maxSessionHours, MAX_SESSION_HOURS),
       protect: reader.boolean(ROLE_KEY.protect, DEFAULT_PROTECT),
