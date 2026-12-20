@@ -173,6 +173,7 @@ config:
           - PUT
         allowedHeaders:
           - Content-Type
+          - If-None-Match
       protect: true
       retainOnDelete: true
   thanksletter:githubActionsRoles:
