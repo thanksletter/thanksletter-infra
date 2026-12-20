@@ -1,6 +1,6 @@
-import { LOG_RETENTION_DAYS, type ServicesSpec } from "../container-service";
+import type { ServicesSpec } from "../container-service";
 import type { NetworkSpec } from "../network";
-import { ConfigErrors, FieldReader, isFields, readNamedEntries } from "../validation";
+import { ConfigErrors, FieldReader, isFields, parseNamedSpecs, readLogRetentionDays } from "../validation";
 import type { DatabaseSecretSpec, DatabaseSecretsSpec, DatabaseSpec, DatabasesSpec } from "./spec";
 
 const ERROR_TITLE = "데이터베이스 설정이 올바르지 않습니다";
@@ -17,7 +17,6 @@ const MAX_ALLOCATED_STORAGE = { min: 0, max: 65536, fallback: 0 };
 const BACKUP_RETENTION_DAYS = { min: 1, max: 35, fallback: 7 };
 const DATABASE_PORT = { min: 1150, max: 65535, fallback: 1150 };
 const OPTIONAL_LIST = 0;
-const ANY_DAYS = { min: 0, max: Number.MAX_SAFE_INTEGER, fallback: 7 };
 const LOG_EXPORTS = ["audit", "error", "general", "slowquery", "iam-db-auth-error"];
 const MIN_AZS = 2;
 const ISOLATED_EGRESS = "none";
@@ -34,6 +33,8 @@ const DATABASE_KEY = {
   logExports: "logExports",
   logRetentionDays: "logRetentionDays",
   clients: "clients",
+  iamAuthentication: "iamAuthentication",
+  applyImmediately: "applyImmediately",
   protect: "protect",
 } as const satisfies { [K in keyof DatabaseSpec]-?: K };
 const DATABASE_KEYS: readonly string[] = Object.values(DATABASE_KEY);
@@ -104,37 +105,21 @@ function parseLogExports(reader: FieldReader): string[] {
   return logExports;
 }
 
-function parseLogRetentionDays(reader: FieldReader): number {
-  const days = reader.integer(DATABASE_KEY.logRetentionDays, ANY_DAYS);
-  if (!LOG_RETENTION_DAYS.includes(days)) {
-    reader.errors.add(`${reader.at(DATABASE_KEY.logRetentionDays)}: ${LOG_RETENTION_DAYS.join(", ")} 중 하나여야 합니다.`);
-  }
-  return days;
-}
-
 export function parseDatabasesSpec(value: unknown, path = "databases"): DatabasesSpec {
-  const errors = new ConfigErrors();
-  const specs: DatabasesSpec = {};
-  for (const [name, entry] of readNamedEntries(value, path, errors)) {
-    const reader = FieldReader.of(entry, `${path}.${name}`, DATABASE_KEYS, errors);
-    if (reader === null || !isFields(entry)) {
-      continue;
-    }
-    specs[name] = {
-      engineVersion: parsePattern(reader, DATABASE_KEY.engineVersion, ENGINE_VERSION_PATTERN, "엔진 버전"),
-      instanceClass: parsePattern(reader, DATABASE_KEY.instanceClass, INSTANCE_CLASS_PATTERN, "인스턴스 클래스"),
-      ...parseStorage(reader),
-      subnetGroup: reader.string(DATABASE_KEY.subnetGroup),
-      backupRetentionDays: reader.integer(DATABASE_KEY.backupRetentionDays, BACKUP_RETENTION_DAYS),
-      parameters: parseParameters(reader, entry[DATABASE_KEY.parameters]),
-      logExports: parseLogExports(reader),
-      logRetentionDays: parseLogRetentionDays(reader),
-      clients: reader.stringList(DATABASE_KEY.clients, OPTIONAL_LIST),
-      protect: reader.boolean(DATABASE_KEY.protect, DEFAULT_PROTECT),
-    };
-  }
-  errors.throwIfAny(ERROR_TITLE);
-  return specs;
+  return parseNamedSpecs(value, path, DATABASE_KEYS, ERROR_TITLE, (reader, entry) => ({
+    engineVersion: parsePattern(reader, DATABASE_KEY.engineVersion, ENGINE_VERSION_PATTERN, "엔진 버전"),
+    instanceClass: parsePattern(reader, DATABASE_KEY.instanceClass, INSTANCE_CLASS_PATTERN, "인스턴스 클래스"),
+    ...parseStorage(reader),
+    subnetGroup: reader.string(DATABASE_KEY.subnetGroup),
+    backupRetentionDays: reader.integer(DATABASE_KEY.backupRetentionDays, BACKUP_RETENTION_DAYS),
+    parameters: parseParameters(reader, entry[DATABASE_KEY.parameters]),
+    logExports: parseLogExports(reader),
+    logRetentionDays: readLogRetentionDays(reader, DATABASE_KEY.logRetentionDays),
+    clients: reader.stringList(DATABASE_KEY.clients, OPTIONAL_LIST),
+    iamAuthentication: reader.boolean(DATABASE_KEY.iamAuthentication, false),
+    applyImmediately: reader.boolean(DATABASE_KEY.applyImmediately, false),
+    protect: reader.boolean(DATABASE_KEY.protect, DEFAULT_PROTECT),
+  }));
 }
 
 export interface DatabaseReferences {
@@ -168,25 +153,17 @@ export function validateDatabasesSpec(specs: DatabasesSpec, references: Database
 }
 
 export function parseDatabaseSecretsSpec(value: unknown, path = "databaseSecrets"): DatabaseSecretsSpec {
-  const errors = new ConfigErrors();
-  const specs: DatabaseSecretsSpec = {};
-  for (const [name, entry] of readNamedEntries(value, path, errors)) {
-    const reader = FieldReader.of(entry, `${path}.${name}`, SECRET_KEYS, errors);
-    if (reader === null) {
-      continue;
-    }
+  return parseNamedSpecs(value, path, SECRET_KEYS, SECRET_ERROR_TITLE, (reader) => {
     if (!reader.has(SECRET_KEY.port)) {
-      errors.add(`${reader.at(SECRET_KEY.port)}: 값을 지정해야 합니다.`);
+      reader.errors.add(`${reader.at(SECRET_KEY.port)}: 값을 지정해야 합니다.`);
     }
-    specs[name] = {
+    return {
       port: reader.integer(SECRET_KEY.port, DATABASE_PORT),
       masterUsername: parsePattern(reader, SECRET_KEY.masterUsername, MASTER_USERNAME_PATTERN, "마스터 계정 이름"),
       backupWindow: parsePattern(reader, SECRET_KEY.backupWindow, BACKUP_WINDOW_PATTERN, "백업 시간"),
       maintenanceWindow: parsePattern(reader, SECRET_KEY.maintenanceWindow, MAINTENANCE_WINDOW_PATTERN, "점검 시간"),
     };
-  }
-  errors.throwIfAny(SECRET_ERROR_TITLE);
-  return specs;
+  });
 }
 
 export function validateDatabaseSecretsSpec(

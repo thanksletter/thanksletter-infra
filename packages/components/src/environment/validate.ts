@@ -1,4 +1,4 @@
-import { parseDnsSpec } from "../dns";
+import { type DnsSpec, parseDnsSpec } from "../dns";
 import { ENVS, type Env, isEnv } from "../env";
 import type { LoadBalancersSpec } from "../load-balancer";
 import { ConfigErrors, FieldReader, isFields, readNamedEntries } from "../validation";
@@ -10,6 +10,18 @@ const ENVIRONMENT_KEY = {
   dns: "dns",
 } as const satisfies { [K in keyof EnvironmentSpec]-?: K };
 const ENVIRONMENT_KEYS: readonly string[] = Object.values(ENVIRONMENT_KEY);
+
+function parseDnsList(reader: FieldReader, value: unknown): DnsSpec[] {
+  if (!reader.has(ENVIRONMENT_KEY.dns)) {
+    return [];
+  }
+  const at = reader.at(ENVIRONMENT_KEY.dns);
+  if (!Array.isArray(value)) {
+    reader.errors.add(`${at}: DNS 설정 목록을 지정해야 합니다.`);
+    return [];
+  }
+  return value.map((dns: unknown, index) => parseDnsSpec(dns, `${at}[${index}]`));
+}
 
 export function parseEnvironmentsSpec(value: unknown, path = "environments"): EnvironmentsSpec {
   const errors = new ConfigErrors();
@@ -23,11 +35,7 @@ export function parseEnvironmentsSpec(value: unknown, path = "environments"): En
     if (reader === null || !isFields(entry)) {
       continue;
     }
-    specs.set(name, {
-      dns: reader.has(ENVIRONMENT_KEY.dns)
-        ? parseDnsSpec(entry[ENVIRONMENT_KEY.dns], reader.at(ENVIRONMENT_KEY.dns))
-        : null,
-    });
+    specs.set(name, { dns: parseDnsList(reader, entry[ENVIRONMENT_KEY.dns]) });
   }
   errors.throwIfAny(ERROR_TITLE);
   return specs;
@@ -41,21 +49,24 @@ export function validateEnvironmentsSpec(
   const errors = new ConfigErrors();
   const recordOwners = new Map<string, Env>();
   for (const [env, spec] of specs) {
-    if (spec.dns === null) {
-      continue;
-    }
-    const at = `${path}.${env}.${ENVIRONMENT_KEY.dns}`;
-    if (!(spec.dns.loadBalancer in loadBalancers)) {
-      errors.add(`${at}.loadBalancer: ${spec.dns.loadBalancer} 로드 밸런서가 없습니다.`);
-    }
-    for (const record of spec.dns.records) {
-      const owner = recordOwners.get(record);
-      if (owner !== undefined) {
-        errors.add(`${at}.records: ${record} 레코드는 ${owner} 환경에서 이미 사용합니다.`);
-        continue;
+    spec.dns.forEach((dns, index) => {
+      const at = `${path}.${env}.${ENVIRONMENT_KEY.dns}[${index}]`;
+      if (!(dns.loadBalancer in loadBalancers)) {
+        errors.add(`${at}.loadBalancer: ${dns.loadBalancer} 로드 밸런서가 없습니다.`);
       }
-      recordOwners.set(record, env);
-    }
+      const entries = [
+        ...dns.records.map((record) => ["records", record] as const),
+        ...dns.redirects.map((record) => ["redirects", record] as const),
+      ];
+      for (const [key, record] of entries) {
+        const owner = recordOwners.get(record);
+        if (owner !== undefined) {
+          errors.add(`${at}.${key}: ${record} 레코드는 ${owner} 환경에서 이미 사용합니다.`);
+          continue;
+        }
+        recordOwners.set(record, env);
+      }
+    });
   }
   errors.throwIfAny(ERROR_TITLE);
 }

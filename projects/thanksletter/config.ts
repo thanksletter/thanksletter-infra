@@ -1,19 +1,12 @@
 import * as pulumi from "@pulumi/pulumi";
 import {
-  type BucketsSpec,
-  type CertificateSpec,
-  type ContainerPortsSpec,
-  type DatabaseSecretsSpec,
-  type DatabasesSpec,
-  type DistributionSecretsSpec,
-  type DistributionsSpec,
-  type EnvironmentsSpec,
-  type GithubActionsRolesSpec,
-  type LoadBalancersSpec,
-  type NetworkSpec,
-  type RepositoriesSpec,
-  type ServicesSpec,
+  parseAccessGroupsSpec,
+  parseAccessUserSecretsSpec,
+  parseAccessUsersSpec,
+  parseBastionsSpec,
   parseBucketsSpec,
+  parseMemorySecretsSpec,
+  parseMemoriesSpec,
   parseCertificateSpec,
   parseContainerPortsSpec,
   parseDatabaseSecretsSpec,
@@ -26,6 +19,12 @@ import {
   parseNetworkSpec,
   parseRepositoriesSpec,
   parseServicesSpec,
+  validateAccessGroupsSpec,
+  validateAccessUserSecretsSpec,
+  validateAccessUsersSpec,
+  validateBastionsSpec,
+  validateMemorySecretsSpec,
+  validateMemoriesSpec,
   validateContainerPortsSpec,
   validateDatabaseSecretsSpec,
   validateDatabasesSpec,
@@ -34,26 +33,13 @@ import {
   validateGithubActionsRolesSpec,
   validateEnvironmentsSpec,
   validateLoadBalancersSpec,
+  validateServiceBuckets,
   validateServicesSpec,
+  parseWebAclsSpec,
+  validateWebAclsSpec,
 } from "@thanksletter/components";
 
-export interface ThanksletterConfig {
-  network: NetworkSpec;
-  certificate: CertificateSpec;
-  loadBalancers: LoadBalancersSpec;
-  repositories: RepositoriesSpec;
-  buckets: BucketsSpec;
-  githubActionsRoles: GithubActionsRolesSpec;
-  environments: EnvironmentsSpec;
-  services: ServicesSpec;
-  containerPorts: pulumi.Output<ContainerPortsSpec>;
-  databases: DatabasesSpec;
-  databaseSecrets: pulumi.Output<DatabaseSecretsSpec>;
-  distributions: DistributionsSpec;
-  distributionSecrets: pulumi.Output<DistributionSecretsSpec>;
-}
-
-export function loadThanksletterConfig(): ThanksletterConfig {
+export function loadThanksletterConfig() {
   const config = new pulumi.Config();
   const network = parseNetworkSpec(config.requireObject("network"));
   const loadBalancers = parseLoadBalancersSpec(config.requireObject("loadBalancers"));
@@ -63,6 +49,8 @@ export function loadThanksletterConfig(): ThanksletterConfig {
   const certificate = parseCertificateSpec(config.requireObject("certificate"));
   const distributions = parseDistributionsSpec(config.requireObject("distributions"));
   validateDistributionsSpec(distributions, { certificate, loadBalancers, environments });
+  const webAcls = parseWebAclsSpec(config.requireObject("webAcls"));
+  validateWebAclsSpec(webAcls, distributions);
   const repositories = parseRepositoriesSpec(config.requireObject("repositories"));
   const services = parseServicesSpec(config.requireObject("services"));
   validateServicesSpec(services, { network, certificate, loadBalancers, repositories, environments });
@@ -70,12 +58,22 @@ export function loadThanksletterConfig(): ThanksletterConfig {
   validateGithubActionsRolesSpec(githubActionsRoles, { repositories, services });
   const databases = parseDatabasesSpec(config.requireObject("databases"));
   validateDatabasesSpec(databases, { network, services });
+  const buckets = parseBucketsSpec(config.requireObject("buckets"));
+  validateServiceBuckets(services, buckets);
+  const memories = parseMemoriesSpec(config.requireObject("memories"));
+  validateMemoriesSpec(memories, { network, services, buckets });
+  const bastions = parseBastionsSpec(config.requireObject("bastions"));
+  validateBastionsSpec(bastions, { network, databases, memories });
+  const accessGroups = parseAccessGroupsSpec(config.requireObject("accessGroups"));
+  validateAccessGroupsSpec(accessGroups, bastions);
+  const accessUsers = parseAccessUsersSpec(config.requireObject("accessUsers"));
+  validateAccessUsersSpec(accessUsers, accessGroups);
   return {
     network,
     certificate,
     loadBalancers,
     repositories,
-    buckets: parseBucketsSpec(config.requireObject("buckets")),
+    buckets,
     githubActionsRoles,
     environments,
     services,
@@ -90,11 +88,26 @@ export function loadThanksletterConfig(): ThanksletterConfig {
       validateDatabaseSecretsSpec(databaseSecrets, databases);
       return databaseSecrets;
     }),
+    memories,
+    memorySecrets: config.requireSecretObject<unknown>("memorySecrets").apply((value) => {
+      const memorySecrets = parseMemorySecretsSpec(value);
+      validateMemorySecretsSpec(memorySecrets, memories);
+      return memorySecrets;
+    }),
+    bastions,
+    accessGroups,
+    accessUsers,
+    accessUserSecrets: config.requireSecretObject<unknown>("accessUserSecrets").apply((value) => {
+      const accessUserSecrets = parseAccessUserSecretsSpec(value);
+      validateAccessUserSecretsSpec(accessUserSecrets, accessUsers);
+      return accessUserSecrets;
+    }),
     distributions,
     distributionSecrets: config.requireSecretObject<unknown>("distributionSecrets").apply((value) => {
       const distributionSecrets = parseDistributionSecretsSpec(value);
       validateDistributionSecretsSpec(distributionSecrets, distributions);
       return distributionSecrets;
     }),
+    webAcls,
   };
 }

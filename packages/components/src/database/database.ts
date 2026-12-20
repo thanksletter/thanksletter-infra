@@ -33,6 +33,7 @@ export class Database extends pulumi.ComponentResource {
 
   readonly endpoint: pulumi.Output<string>;
   readonly masterUserSecretArn: pulumi.Output<string>;
+  readonly resourceId: pulumi.Output<string>;
 
   constructor(name: string, args: DatabaseArgs, opts?: pulumi.ComponentResourceOptions) {
     super(Database.TYPE, name, {}, opts);
@@ -94,6 +95,17 @@ export class Database extends pulumi.ComponentResource {
         },
         child,
       );
+      new aws.vpc.SecurityGroupEgressRule(
+        `${name}-client-out-${index}`,
+        {
+          securityGroupId: clientSecurityGroupId,
+          referencedSecurityGroupId: securityGroup.id,
+          ipProtocol: TCP_PROTOCOL,
+          fromPort: args.port,
+          toPort: args.port,
+        },
+        child,
+      );
     });
 
     const instance = new aws.rds.Instance(
@@ -119,6 +131,8 @@ export class Database extends pulumi.ComponentResource {
         enabledCloudwatchLogsExports: args.logExports,
         backupWindow: args.backupWindow,
         maintenanceWindow: args.maintenanceWindow,
+        iamDatabaseAuthenticationEnabled: args.iamAuthentication,
+        applyImmediately: args.applyImmediately,
         autoMinorVersionUpgrade: true,
         copyTagsToSnapshot: true,
         deletionProtection: args.protect,
@@ -130,6 +144,7 @@ export class Database extends pulumi.ComponentResource {
     );
 
     this.endpoint = instance.address;
+    this.resourceId = instance.resourceId;
     this.masterUserSecretArn = instance.masterUserSecrets.apply((secrets) => secrets?.[0]?.secretArn ?? "");
     this.registerOutputs({ endpoint: this.endpoint, masterUserSecretArn: this.masterUserSecretArn });
   }
