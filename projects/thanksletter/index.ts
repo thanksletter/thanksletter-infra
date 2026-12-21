@@ -42,6 +42,21 @@ const EDGE_REGION = "us-east-1";
 
 const config = loadThanksletterConfig();
 
+function required<T>(value: T | undefined, message: string): T {
+  if (value === undefined) {
+    throw new Error(message);
+  }
+  return value;
+}
+
+function createEach<S, R>(specs: Record<string, S>, create: (key: string, spec: S) => R): Map<string, R> {
+  return new Map(Object.entries(specs).map(([key, spec]) => [key, create(key, spec)]));
+}
+
+function outputsOf<R, V>(resources: Map<string, R>, pick: (resource: R) => V): Record<string, V> {
+  return Object.fromEntries([...resources].map(([key, resource]) => [key, pick(resource)]));
+}
+
 const network = new Network(resourceName("network"), config.network);
 const certificate = new Certificate(resourceName("certificate"), {
   ...config.certificate,
@@ -53,9 +68,9 @@ const edgeCertificate = new Certificate(
   { ...config.certificate, createValidationRecords: false },
   { providers: { aws: edgeProvider }, dependsOn: [certificate] },
 );
-const loadBalancers = new Map(
-  Object.entries(config.loadBalancers).map(([key, spec]) => [
-    key,
+const loadBalancers = createEach(
+  config.loadBalancers,
+  (key, spec) =>
     new LoadBalancer(resourceName(`alb-${key}`), {
       ...spec,
       vpcId: network.vpcId,
@@ -63,61 +78,34 @@ const loadBalancers = new Map(
       subnetIds: Object.values(network.subnetIds[spec.subnetGroup]),
       certificateArn: certificate.certificateArn,
     }),
-  ]),
 );
-
-const repositories = new Map(
-  Object.entries(config.repositories).map(([key, spec]) => [
-    key,
-    new Repository(resourceName(`ecr-${key}`), { ...spec, repositoryName: resourceName(key) }),
-  ]),
+const repositories = createEach(
+  config.repositories,
+  (key, spec) => new Repository(resourceName(`ecr-${key}`), { ...spec, repositoryName: resourceName(key) }),
 );
-
-const buckets = new Map(
-  Object.entries(config.buckets).map(([key, spec]) => [
-    key,
-    new Bucket(resourceName(`s3-${key}`), { ...spec, bucketName: resourceName(key) }),
-  ]),
+const buckets = createEach(
+  config.buckets,
+  (key, spec) => new Bucket(resourceName(`s3-${key}`), { ...spec, bucketName: resourceName(key) }),
 );
 
 function requireBucket(key: string): Bucket {
-  const bucket = buckets.get(key);
-  if (bucket === undefined) {
-    throw new Error(`${key} 버킷이 없습니다.`);
-  }
-  return bucket;
+  return required(buckets.get(key), `${key} 버킷이 없습니다.`);
 }
 
 function requireLoadBalancer(key: string): LoadBalancer {
-  const loadBalancer = loadBalancers.get(key);
-  if (loadBalancer === undefined) {
-    throw new Error(`${key} 로드 밸런서가 없습니다.`);
-  }
-  return loadBalancer;
+  return required(loadBalancers.get(key), `${key} 로드 밸런서가 없습니다.`);
 }
 
 function requireRepository(key: string): Repository {
-  const repository = repositories.get(key);
-  if (repository === undefined) {
-    throw new Error(`${key} 컨테이너 저장소가 없습니다.`);
-  }
-  return repository;
+  return required(repositories.get(key), `${key} 컨테이너 저장소가 없습니다.`);
 }
 
 function requireContainerPort(ports: ContainerPortsSpec, key: string, env: Env): number {
-  const port = ports[key]?.get(env);
-  if (port === undefined) {
-    throw new Error(`${key} 서비스의 ${env} 컨테이너 포트가 없습니다.`);
-  }
-  return port;
+  return required(ports[key]?.get(env), `${key} 서비스의 ${env} 컨테이너 포트가 없습니다.`);
 }
 
 function requireDistributionSecret(secrets: DistributionSecretsSpec, key: string): DistributionSecretsSpec[string] {
-  const secret = secrets[key];
-  if (secret === undefined) {
-    throw new Error(`${key} 배포의 비밀 설정이 없습니다.`);
-  }
-  return secret;
+  return required(secrets[key], `${key} 배포의 비밀 설정이 없습니다.`);
 }
 
 function originVerify(env: Env, loadBalancer: string, hosts: string[]): OriginVerify | null {
@@ -134,15 +122,14 @@ function originVerify(env: Env, loadBalancer: string, hosts: string[]): OriginVe
   };
 }
 
-const webAcls = new Map(
-  Object.entries(config.webAcls).map(([key, spec]) => [
-    key,
+const webAcls = createEach(
+  config.webAcls,
+  (key, spec) =>
     new WebAcl(
       resourceName(`waf-${key}`),
       { ...spec, webAclName: resourceName(`waf-${key}`) },
       { providers: { aws: edgeProvider } },
     ),
-  ]),
 );
 
 function webAclArnFor(distribution: string): pulumi.Output<string> | null {
@@ -158,44 +145,35 @@ function requireDistributionDomain(key: string): string {
   return domain;
 }
 
-const distributions = new Map(
-  Object.entries(config.distributions).map(([key, spec]) => {
-    const loadBalancer = requireLoadBalancer(spec.loadBalancer);
-    return [
-      key,
-      new Distribution(resourceName(`cdn-${key}`), {
-        ...spec,
-        zoneName: config.certificate.zoneName,
-        aliases: distributionAliases(config.environments, key),
-        redirects: distributionRedirects(config.environments, key),
-        pathOrigins: spec.pathOrigins.map((pathOrigin) => ({
-          path: pathOrigin.path,
-          domain: requireDistributionDomain(pathOrigin.distribution),
-        })),
-        basicAuthCredentials: spec.basicAuth
-          ? config.distributionSecrets.apply((secrets) => {
-              const secret = requireDistributionSecret(secrets, key);
-              return { username: secret.basicAuthUsername ?? "", password: secret.basicAuthPassword ?? "" };
-            })
-          : null,
-        certificateArn: edgeCertificate.certificateArn,
-        loadBalancerDnsName: loadBalancer.dnsName,
-        loadBalancerZoneId: loadBalancer.zoneId,
-        originVerifyToken: config.distributionSecrets.apply(
-          (secrets) => requireDistributionSecret(secrets, key).originVerifyToken,
-        ),
-        webAclArn: webAclArnFor(key),
-      }),
-    ] as const;
-  }),
-);
+const distributions = createEach(config.distributions, (key, spec) => {
+  const loadBalancer = requireLoadBalancer(spec.loadBalancer);
+  return new Distribution(resourceName(`cdn-${key}`), {
+    ...spec,
+    zoneName: config.certificate.zoneName,
+    aliases: distributionAliases(config.environments, key),
+    redirects: distributionRedirects(config.environments, key),
+    pathOrigins: spec.pathOrigins.map((pathOrigin) => ({
+      path: pathOrigin.path,
+      domain: requireDistributionDomain(pathOrigin.distribution),
+    })),
+    basicAuthCredentials: spec.basicAuth
+      ? config.distributionSecrets.apply((secrets) => {
+          const secret = requireDistributionSecret(secrets, key);
+          return { username: secret.basicAuthUsername ?? "", password: secret.basicAuthPassword ?? "" };
+        })
+      : null,
+    certificateArn: edgeCertificate.certificateArn,
+    loadBalancerDnsName: loadBalancer.dnsName,
+    loadBalancerZoneId: loadBalancer.zoneId,
+    originVerifyToken: config.distributionSecrets.apply(
+      (secrets) => requireDistributionSecret(secrets, key).originVerifyToken,
+    ),
+    webAclArn: webAclArnFor(key),
+  });
+});
 
 function requireDistribution(key: string): Distribution {
-  const distribution = distributions.get(key);
-  if (distribution === undefined) {
-    throw new Error(`${key} 배포가 없습니다.`);
-  }
-  return distribution;
+  return required(distributions.get(key), `${key} 배포가 없습니다.`);
 }
 
 const cluster = new Cluster(resourceName("cluster"), {
@@ -207,17 +185,13 @@ const region = aws.config.requireRegion();
 const MEMORY_AMI_PARAMETER = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64";
 
 function requireMemorySecret(secrets: MemorySecretsSpec, key: string): MemorySecretsSpec[string] {
-  const secret = secrets[key];
-  if (secret === undefined) {
-    throw new Error(`${key} 메모리 저장소의 비밀 설정이 없습니다.`);
-  }
-  return secret;
+  return required(secrets[key], `${key} 메모리 저장소의 비밀 설정이 없습니다.`);
 }
 
 const memoryAmiId = aws.ssm.getParameterOutput({ name: MEMORY_AMI_PARAMETER }).value;
-const memories = new Map(
-  Object.entries(config.memories).map(([key, spec]) => [
-    key,
+const memories = createEach(
+  config.memories,
+  (key, spec) =>
     new MemoryServer(resourceName(`redis-${key}`), {
       ...spec,
       name: resourceName(`redis-${key}`),
@@ -230,7 +204,6 @@ const memories = new Map(
       artifactBucketArn: requireBucket(spec.artifactBucket).arn,
       settings: config.memorySecrets.apply((secrets) => requireMemorySecret(secrets, key)),
     }),
-  ]),
 );
 
 interface MemoryClient {
@@ -286,11 +259,7 @@ const services = new Map(Object.entries(config.services).flatMap(([key, spec]) =
 }));
 
 function requireService(key: string, env: Env): FargateService {
-  const service = services.get(envName(env, key));
-  if (service === undefined) {
-    throw new Error(`${key} 서비스의 ${env} 환경이 없습니다.`);
-  }
-  return service;
+  return required(services.get(envName(env, key)), `${key} 서비스의 ${env} 환경이 없습니다.`);
 }
 
 for (const [key, spec] of Object.entries(config.memories)) {
@@ -316,9 +285,10 @@ function ecsDeployTargets(spec: EcsDeploySpec | null): EcsDeployTargets | null {
     taskRoleArns: targets.map((service) => service.taskRoleArn),
   };
 }
-const bastions = new Map(
-  Object.entries(config.bastions).map(([key, spec]) => [
-    key,
+
+const bastions = createEach(
+  config.bastions,
+  (key, spec) =>
     new Bastion(resourceName(`bastion-${key}`), {
       ...spec,
       name: resourceName(`bastion-${key}`),
@@ -326,7 +296,6 @@ const bastions = new Map(
       vpcId: network.vpcId,
       subnetId: network.subnetIdIn(spec.subnetGroup, spec.az),
     }),
-  ]),
 );
 
 for (const [key, spec] of Object.entries(config.bastions)) {
@@ -342,47 +311,34 @@ for (const [key, spec] of Object.entries(config.bastions)) {
 }
 
 function requireBastion(key: string): Bastion {
-  const bastion = bastions.get(key);
-  if (bastion === undefined) {
-    throw new Error(`${key} bastion이 없습니다.`);
-  }
-  return bastion;
+  return required(bastions.get(key), `${key} bastion이 없습니다.`);
 }
 
 function requireDatabaseSecret(secrets: DatabaseSecretsSpec, key: string): DatabaseSecretsSpec[string] {
-  const secret = secrets[key];
-  if (secret === undefined) {
-    throw new Error(`${key} 데이터베이스의 비밀 설정이 없습니다.`);
-  }
-  return secret;
+  return required(secrets[key], `${key} 데이터베이스의 비밀 설정이 없습니다.`);
 }
 
-const databases = new Map(
-  Object.entries(config.databases).map(([key, spec]) => {
-    const secret = config.databaseSecrets.apply((secrets) => requireDatabaseSecret(secrets, key));
-    return [
-      key,
-      new Database(resourceName(`db-${key}`), {
-        ...spec,
-        identifier: resourceName(key),
-        vpcId: network.vpcId,
-        subnetIds: Object.values(network.subnetIds[spec.subnetGroup]),
-        clientSecurityGroupIds: [
-          ...spec.clients.flatMap((client) =>
-            [...config.services[client].environments.keys()].map((env) => requireService(client, env).securityGroupId),
-          ),
-          ...Object.entries(config.bastions)
-            .filter(([, bastion]) => bastion.databases.includes(key))
-            .map(([bastion]) => requireBastion(bastion).securityGroupId),
-        ],
-        port: secret.port,
-        masterUsername: secret.masterUsername,
-        backupWindow: secret.backupWindow,
-        maintenanceWindow: secret.maintenanceWindow,
-      }),
-    ] as const;
-  }),
-);
+const databases = createEach(config.databases, (key, spec) => {
+  const secret = config.databaseSecrets.apply((secrets) => requireDatabaseSecret(secrets, key));
+  return new Database(resourceName(`db-${key}`), {
+    ...spec,
+    identifier: resourceName(key),
+    vpcId: network.vpcId,
+    subnetIds: Object.values(network.subnetIds[spec.subnetGroup]),
+    clientSecurityGroupIds: [
+      ...spec.clients.flatMap((client) =>
+        [...config.services[client].environments.keys()].map((env) => requireService(client, env).securityGroupId),
+      ),
+      ...Object.entries(config.bastions)
+        .filter(([, bastion]) => bastion.databases.includes(key))
+        .map(([bastion]) => requireBastion(bastion).securityGroupId),
+    ],
+    port: secret.port,
+    masterUsername: secret.masterUsername,
+    backupWindow: secret.backupWindow,
+    maintenanceWindow: secret.maintenanceWindow,
+  });
+});
 
 const ssoInstance = aws.ssoadmin.getInstancesOutput();
 const ssoInstanceArn = ssoInstance.arns.apply((arns) => arns[0]);
@@ -415,9 +371,9 @@ function bastionDatabaseResourceIds(keys: string[]): pulumi.Output<string>[] {
     });
 }
 
-const accessGroups = new Map(
-  Object.entries(config.accessGroups).map(([key, spec]) => [
-    key,
+const accessGroups = createEach(
+  config.accessGroups,
+  (key, spec) =>
     new AccessGroup(resourceName(`access-${key}`), {
       ...spec,
       name: resourceName(key),
@@ -429,50 +385,39 @@ const accessGroups = new Map(
       ...bastionMemoryTargets(spec.bastions),
       databaseResourceIds: bastionDatabaseResourceIds(spec.bastions),
     }, { dependsOn: [accessAttributes] }),
-  ]),
 );
 
 function requireAccessGroup(key: string): AccessGroup {
-  const group = accessGroups.get(key);
-  if (group === undefined) {
-    throw new Error(`${key} 접근 그룹이 없습니다.`);
-  }
-  return group;
+  return required(accessGroups.get(key), `${key} 접근 그룹이 없습니다.`);
 }
 
 function requireAccessUserSecret(secrets: AccessUserSecretsSpec, key: string): AccessUserSecretsSpec[string] {
-  const secret = secrets[key];
-  if (secret === undefined) {
-    throw new Error(`${key} 사용자의 비밀 설정이 없습니다.`);
-  }
-  return secret;
+  return required(secrets[key], `${key} 사용자의 비밀 설정이 없습니다.`);
 }
 
-const accessUsers = new Map(
-  Object.entries(config.accessUsers).map(([key, spec]) => [
-    key,
+const accessUsers = createEach(
+  config.accessUsers,
+  (key, spec) =>
     new AccessUser(resourceName(`user-${key}`), {
       userName: key,
       identityStoreId,
       groupIds: spec.groups.map((group) => requireAccessGroup(group).groupId),
       profile: config.accessUserSecrets.apply((secrets) => requireAccessUserSecret(secrets, key)),
     }),
-  ]),
 );
 
 const githubOidcProvider = new GithubOidcProvider(resourceName("github-oidc"), {
   protect: Object.values(config.githubActionsRoles).some((spec) => spec.protect),
 });
-const githubActionsRoles = new Map(
-  Object.entries(config.githubActionsRoles).map(([key, spec]) => [
-    key,
+const githubActionsRoles = createEach(
+  config.githubActionsRoles,
+  (key, spec) =>
     new GithubActionsRole(resourceName(`github-${key}`), {
       ...spec,
       roleName: resourceName(`github-${key}`),
       providerArn: githubOidcProvider.arn,
       ecsDeployTargets: ecsDeployTargets(spec.ecsDeploy),
     }),
-  ]),
 );
 
 const environmentRecords = [...config.environments]
@@ -499,41 +444,17 @@ export const vpcId = network.vpcId;
 export const subnetIds = network.subnetIds;
 export const natGatewayIds = network.natGatewayIds;
 export const certificateArn = pulumi.secret(certificate.certificateArn);
-export const loadBalancerDnsNames = Object.fromEntries(
-  [...loadBalancers].map(([key, loadBalancer]) => [key, loadBalancer.dnsName]),
-);
-export const repositoryUrls = pulumi.secret(
-  Object.fromEntries([...repositories].map(([key, repository]) => [key, repository.repositoryUrl])),
-);
-export const bucketNames = Object.fromEntries(
-  [...buckets].map(([key, bucket]) => [key, bucket.bucketName]),
-);
-export const githubActionsRoleArns = pulumi.secret(
-  Object.fromEntries([...githubActionsRoles].map(([key, role]) => [key, role.arn])),
-);
+export const loadBalancerDnsNames = outputsOf(loadBalancers, (loadBalancer) => loadBalancer.dnsName);
+export const repositoryUrls = pulumi.secret(outputsOf(repositories, (repository) => repository.repositoryUrl));
+export const bucketNames = outputsOf(buckets, (bucket) => bucket.bucketName);
+export const githubActionsRoleArns = pulumi.secret(outputsOf(githubActionsRoles, (role) => role.arn));
 export const domains = Object.fromEntries(environmentRecords);
-export const distributionDomainNames = Object.fromEntries(
-  [...distributions].map(([key, distribution]) => [key, distribution.domainName]),
-);
-export const webAclArns = pulumi.secret(
-  Object.fromEntries([...webAcls].map(([key, webAcl]) => [key, webAcl.arn])),
-);
+export const distributionDomainNames = outputsOf(distributions, (distribution) => distribution.domainName);
+export const webAclArns = pulumi.secret(outputsOf(webAcls, (webAcl) => webAcl.arn));
 export const clusterName = cluster.clusterName;
-export const databaseEndpoints = pulumi.secret(
-  Object.fromEntries([...databases].map(([key, database]) => [key, database.endpoint])),
-);
-export const databaseSecretArns = pulumi.secret(
-  Object.fromEntries([...databases].map(([key, database]) => [key, database.masterUserSecretArn])),
-);
-export const serviceTaskFamilies = Object.fromEntries(
-  [...services].map(([name, service]) => [name, service.taskDefinitionFamily]),
-);
-export const memoryEndpoints = pulumi.secret(
-  Object.fromEntries([...memories].map(([key, memory]) => [key, memory.endpoint])),
-);
-export const memorySecretArns = pulumi.secret(
-  Object.fromEntries([...memories].map(([key, memory]) => [key, memory.secretArns])),
-);
-export const accessUserIds = pulumi.secret(
-  Object.fromEntries([...accessUsers].map(([key, user]) => [key, user.user.userId])),
-);
+export const databaseEndpoints = pulumi.secret(outputsOf(databases, (database) => database.endpoint));
+export const databaseSecretArns = pulumi.secret(outputsOf(databases, (database) => database.masterUserSecretArn));
+export const serviceTaskFamilies = outputsOf(services, (service) => service.taskDefinitionFamily);
+export const memoryEndpoints = pulumi.secret(outputsOf(memories, (memory) => memory.endpoint));
+export const memorySecretArns = pulumi.secret(outputsOf(memories, (memory) => memory.secretArns));
+export const accessUserIds = pulumi.secret(outputsOf(accessUsers, (user) => user.user.userId));
