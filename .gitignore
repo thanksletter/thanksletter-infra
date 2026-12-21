@@ -3,6 +3,7 @@ node_modules/
 bin/
 dist/
 *.tsbuildinfo
+lcov.info
 npm-debug.log*
 
 ### Pulumi ###
@@ -68,6 +69,9 @@ kubeconfig*
 id_rsa*
 id_ed25519*
 *.ovpn
+
+### Redis Artifacts ###
+.redis-artifacts/
 
 ### Database Dumps ###
 *.sql

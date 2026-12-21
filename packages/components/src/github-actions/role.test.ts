@@ -5,6 +5,7 @@ import {
   type AssumeRolePolicyDocument,
   GithubActionsRole,
   type GithubActionsRoleArgs,
+  iamManagementPolicyDocument,
   type PolicyDocument,
 } from "./role";
 
@@ -14,6 +15,7 @@ const SUBJECT_KEY = "token.actions.githubusercontent.com:sub";
 const REPOSITORY_ARN = "arn:aws:ecr:ap-northeast-2:000000000000:repository/thanksletter-web";
 const SERVICE_ARN = "arn:aws:ecs:ap-northeast-2:000000000000:service/thanksletter-cluster/thanksletter-dev-web";
 const EXECUTION_ROLE_ARN = "arn:aws:iam::000000000000:role/thanksletter-dev-web-execution";
+const TASK_ROLE_ARN = "arn:aws:iam::000000000000:role/thanksletter-dev-web-task";
 
 const ARGS: GithubActionsRoleArgs = {
   roleName: "thanksletter-github-deploy",
@@ -22,6 +24,7 @@ const ARGS: GithubActionsRoleArgs = {
   branches: ["main"],
   environments: [],
   managedPolicies: ["AdministratorAccess"],
+  iamNamePrefix: null,
   ecsDeployTargets: null,
   maxSessionHours: 1,
   protect: false,
@@ -93,7 +96,7 @@ describe("GitHub Actions 역할", () => {
 
         const policy: AssumeRolePolicyDocument = JSON.parse(await valueOf(deploy.role.assumeRolePolicy));
 
-        assert.deepEqual(policy.Statement[0].Condition.StringEquals[SUBJECT_KEY], [
+        assert.deepEqual(policy.Statement[0].Condition.StringLike[SUBJECT_KEY], [
           "repo:thanksletter@100/thanksletter-infra@200:ref:refs/heads/main",
         ]);
       });
@@ -105,7 +108,7 @@ describe("GitHub Actions 역할", () => {
 
         const policy: AssumeRolePolicyDocument = JSON.parse(await valueOf(deploy.role.assumeRolePolicy));
 
-        assert.deepEqual(policy.Statement[0].Condition.StringEquals[SUBJECT_KEY], [
+        assert.deepEqual(policy.Statement[0].Condition.StringLike[SUBJECT_KEY], [
           "repo:thanksletter@100/thanksletter-infra@200:environment:prod",
         ]);
       });
@@ -117,9 +120,21 @@ describe("GitHub Actions 역할", () => {
 
         const policy: AssumeRolePolicyDocument = JSON.parse(await valueOf(deploy.role.assumeRolePolicy));
 
-        assert.deepEqual(policy.Statement[0].Condition.StringEquals[SUBJECT_KEY], [
+        assert.deepEqual(policy.Statement[0].Condition.StringLike[SUBJECT_KEY], [
           "repo:thanksletter@100/thanksletter-infra@200:ref:refs/heads/main",
           "repo:thanksletter@100/thanksletter-infra@200:environment:prod",
+        ]);
+      });
+    });
+
+    describe("브랜치 접두사 패턴을 지정하면", () => {
+      it("접두사로 시작하는 브랜치에서 실행된 작업을 허용한다.", async () => {
+        const deploy = new GithubActionsRole("trust-prefix", { ...ARGS, branches: ["thsltr-*"] });
+
+        const policy: AssumeRolePolicyDocument = JSON.parse(await valueOf(deploy.role.assumeRolePolicy));
+
+        assert.deepEqual(policy.Statement[0].Condition.StringLike[SUBJECT_KEY], [
+          "repo:thanksletter@100/thanksletter-infra@200:ref:refs/heads/thsltr-*",
         ]);
       });
     });
@@ -130,7 +145,7 @@ describe("GitHub Actions 역할", () => {
 
         const policy: AssumeRolePolicyDocument = JSON.parse(await valueOf(deploy.role.assumeRolePolicy));
 
-        assert.deepEqual(policy.Statement[0].Condition.StringEquals[SUBJECT_KEY], [
+        assert.deepEqual(policy.Statement[0].Condition.StringLike[SUBJECT_KEY], [
           "repo:thanksletter@100/thanksletter-infra@200:ref:refs/heads/main",
           "repo:thanksletter@100/thanksletter-infra@200:ref:refs/heads/release/v1",
         ]);
@@ -192,6 +207,7 @@ describe("GitHub Actions 역할", () => {
         repositoryArns: [REPOSITORY_ARN],
         serviceArns: [SERVICE_ARN],
         executionRoleArns: [EXECUTION_ROLE_ARN],
+        taskRoleArns: [TASK_ROLE_ARN],
       },
     };
 
@@ -239,7 +255,7 @@ describe("GitHub Actions 역할", () => {
       assert.deepEqual(policy.Statement[4], {
         Effect: "Allow",
         Action: ["iam:PassRole"],
-        Resource: [EXECUTION_ROLE_ARN],
+        Resource: [EXECUTION_ROLE_ARN, TASK_ROLE_ARN],
         Condition: { StringEquals: { "iam:PassedToService": "ecs-tasks.amazonaws.com" } },
       });
     });
@@ -259,7 +275,7 @@ describe("GitHub Actions 역할", () => {
       repository: "thanksletter@100/thanksletter-server@400",
       branches: ["dev"],
       managedPolicies: [],
-      ecsDeployTargets: { repositoryArns: [REPOSITORY_ARN], serviceArns: [], executionRoleArns: [] },
+      ecsDeployTargets: { repositoryArns: [REPOSITORY_ARN], serviceArns: [], executionRoleArns: [], taskRoleArns: [] },
     };
 
     it("ECR 로그인과 이미지 푸시만 허용한다.", async () => {
@@ -320,5 +336,51 @@ describe("GitHub Actions 역할", () => {
 
       assert.deepEqual(protects, [false, false]);
     });
+  });
+
+  describe("IAM 이름 접두어를 지정하지 않으면", () => {
+    it("IAM 관리 정책을 생성하지 않는다.", () => {
+      const deploy = new GithubActionsRole("iam-none", ARGS);
+
+      assert.equal(deploy.iamManagementPolicy, null);
+    });
+  });
+
+  describe("IAM 이름 접두어를 지정하면", () => {
+    it("IAM 관리 정책을 생성한다.", () => {
+      const deploy = new GithubActionsRole("iam-prefix", { ...ARGS, iamNamePrefix: "thanksletter-" });
+
+      assert.notEqual(deploy.iamManagementPolicy, null);
+    });
+  });
+});
+
+describe("IAM 관리 정책", () => {
+  const policy = JSON.parse(iamManagementPolicyDocument("thanksletter-")) as {
+    Statement: { Action: string[]; Resource: string | string[] }[];
+  };
+
+  it("접두어로 시작하는 역할만 관리할 수 있다.", () => {
+    assert.ok((policy.Statement[0].Resource as string[]).includes("arn:aws:iam::*:role/thanksletter-*"));
+  });
+
+  it("접두어로 시작하는 정책만 관리할 수 있다.", () => {
+    assert.ok((policy.Statement[0].Resource as string[]).includes("arn:aws:iam::*:policy/thanksletter-*"));
+  });
+
+  it("GitHub OIDC 공급자를 관리할 수 있다.", () => {
+    assert.ok(
+      (policy.Statement[0].Resource as string[]).includes(
+        "arn:aws:iam::*:oidc-provider/token.actions.githubusercontent.com",
+      ),
+    );
+  });
+
+  it("사용자는 관리할 수 없다.", () => {
+    assert.ok(!(policy.Statement[0].Resource as string[]).some((resource) => resource.includes(":user/")));
+  });
+
+  it("나머지 IAM 리소스는 조회와 서비스 연결 역할 생성만 허용한다.", () => {
+    assert.deepEqual(policy.Statement[1].Action, ["iam:Get*", "iam:List*", "iam:CreateServiceLinkedRole"]);
   });
 });

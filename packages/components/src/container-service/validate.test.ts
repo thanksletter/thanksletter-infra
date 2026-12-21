@@ -5,6 +5,7 @@ import { parseRepositoriesSpec } from "../container-registry";
 import { parseEnvironmentsSpec, validateEnvironmentsSpec } from "../environment";
 import { parseLoadBalancersSpec, validateLoadBalancersSpec } from "../load-balancer";
 import { parseNetworkSpec, validateNetworkSpec } from "../network";
+import type { BucketsSpec } from "../storage";
 import type { ServiceSpec } from "./spec";
 import {
   coversHost,
@@ -12,10 +13,17 @@ import {
   parseServicesSpec,
   type ServiceReferences,
   validateContainerPortsSpec,
+  validateServiceBuckets,
   validateServicesSpec,
 } from "./validate";
 
-const DEV = { desiredCount: 1, hosts: ["dev.thanksletter.com"], listenerPriority: 100 };
+const DEV = {
+  desiredCount: 1,
+  hosts: ["dev.thanksletter.com"],
+  listenerPriority: 100,
+  bakeTimeMinutes: 5,
+  buckets: [] as string[],
+};
 
 const SERVICE = {
   repository: "web",
@@ -71,11 +79,14 @@ const REPOSITORIES = parseRepositoriesSpec({
 
 const ENVIRONMENTS = parseEnvironmentsSpec({
   dev: {
-    dns: {
-      zoneName: "thanksletter.com",
-      loadBalancer: "public",
-      records: ["dev.thanksletter.com", "admin.thanksletter.com", "admin.dev.thanksletter.com"],
-    },
+    dns: [
+      {
+        zoneName: "thanksletter.com",
+        loadBalancer: "public",
+        records: ["dev.thanksletter.com", "admin.thanksletter.com", "admin.dev.thanksletter.com"],
+      },
+      { zoneName: "thanksletter.com", loadBalancer: "public", records: ["api-dev.thanksletter.com"] },
+    ],
   },
   prod: {},
 });
@@ -92,6 +103,9 @@ const REFERENCES: ServiceReferences = {
 const PARSED: ServiceSpec = {
   ...SERVICE,
   logRetentionDays: 7,
+  deploymentStrategy: "rolling",
+  bakeTimeMinutes: 5,
+  secretVariables: [],
   environments: new Map([["dev", DEV]]),
   protect: false,
 };
@@ -113,6 +127,54 @@ describe("컨테이너 서비스 설정", () => {
     });
   });
 
+  describe("블루/그린 배포와 비밀 환경 변수를 지정하면", () => {
+    it("지정한 배포 방식과 변수 이름을 읽는다.", () => {
+      const services = parseServicesSpec({
+        web: { ...SERVICE, deploymentStrategy: "blueGreen", bakeTimeMinutes: 10, secretVariables: ["ENCRYPTION_SALT"] },
+      });
+
+      assert.deepEqual(services, {
+        web: { ...PARSED, deploymentStrategy: "blueGreen", bakeTimeMinutes: 10, secretVariables: ["ENCRYPTION_SALT"] },
+      });
+    });
+  });
+
+  describe("지원하지 않는 배포 방식을 지정하면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => parseServicesSpec({ web: { ...SERVICE, deploymentStrategy: "canary" } }),
+        /services\.web\.deploymentStrategy: rolling, blueGreen 중 하나여야 합니다/,
+      );
+    });
+  });
+
+  describe("비밀 환경 변수 이름이 대문자 형식이 아니면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => parseServicesSpec({ web: { ...SERVICE, secretVariables: ["encryption-salt"] } }),
+        /services\.web\.secretVariables\[0\]: encryption-salt 는 영문 대문자, 숫자, 밑줄로 된 환경 변수 이름이어야 합니다/,
+      );
+    });
+  });
+
+  describe("서비스가 직접 지정하는 환경 변수를 비밀 환경 변수로 지정하면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => parseServicesSpec({ web: { ...SERVICE, secretVariables: ["PORT"] } }),
+        /services\.web\.secretVariables\[0\]: PORT 는 서비스가 직접 지정하는 환경 변수입니다/,
+      );
+    });
+  });
+
+  describe("비밀 환경 변수가 중복되면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => parseServicesSpec({ web: { ...SERVICE, secretVariables: ["ENCRYPTION_SALT", "ENCRYPTION_SALT"] } }),
+        /services\.web\.secretVariables: 중복된 환경 변수가 있습니다/,
+      );
+    });
+  });
+
   describe("환경의 작업 개수를 지정하지 않으면", () => {
     it("작업 1개를 사용한다.", () => {
       const services = parseServicesSpec({
@@ -120,6 +182,60 @@ describe("컨테이너 서비스 설정", () => {
       });
 
       assert.equal(services.web.environments.get("dev")?.desiredCount, 1);
+    });
+  });
+
+  describe("환경의 버킷을 지정하면", () => {
+    it("지정한 버킷 목록을 읽는다.", () => {
+      const services = parseServicesSpec({
+        web: { ...SERVICE, environments: { dev: { ...DEV, buckets: ["dev-note-photos"] } } },
+      });
+
+      assert.deepEqual(services.web.environments.get("dev")?.buckets, ["dev-note-photos"]);
+    });
+  });
+
+  describe("서비스 버킷 검증", () => {
+    const BUCKETS = { "dev-note-photos": {} } as unknown as BucketsSpec;
+    const withBucket = (bucket: string) =>
+      parseServicesSpec({ web: { ...SERVICE, environments: { dev: { ...DEV, buckets: [bucket] } } } });
+
+    it("있는 버킷이면 통과한다.", () => {
+      assert.doesNotThrow(() => validateServiceBuckets(withBucket("dev-note-photos"), BUCKETS));
+    });
+
+    it("없는 버킷이면 거부한다.", () => {
+      assert.throws(
+        () => validateServiceBuckets(withBucket("missing"), BUCKETS),
+        /services\.web\.environments\.dev\.buckets: missing 버킷이 없습니다/,
+      );
+    });
+  });
+
+  describe("환경의 관찰 시간을 지정하지 않으면", () => {
+    it("서비스의 관찰 시간을 사용한다.", () => {
+      const services = parseServicesSpec({
+        web: { ...SERVICE, bakeTimeMinutes: 7, environments: { dev: { hosts: DEV.hosts, listenerPriority: 100 } } },
+      });
+
+      assert.equal(services.web.environments.get("dev")?.bakeTimeMinutes, 7);
+    });
+  });
+
+  describe("환경의 관찰 시간을 지정하면", () => {
+    it("서비스의 관찰 시간 대신 환경의 관찰 시간을 사용한다.", () => {
+      const services = parseServicesSpec({
+        web: { ...SERVICE, bakeTimeMinutes: 5, environments: { dev: { ...DEV, bakeTimeMinutes: 1 } } },
+      });
+
+      assert.equal(services.web.environments.get("dev")?.bakeTimeMinutes, 1);
+    });
+
+    it("1440분을 넘으면 거부한다.", () => {
+      assert.throws(
+        () => parseServicesSpec({ web: { ...SERVICE, environments: { dev: { ...DEV, bakeTimeMinutes: 1441 } } } }),
+        /environments\.dev\.bakeTimeMinutes: 0~1440/,
+      );
     });
   });
 
@@ -363,6 +479,17 @@ describe("컨테이너 서비스 참조 검증", () => {
         () => validateServicesSpec({ web }, REFERENCES),
         /services\.web\.environments\.dev\.hosts: thanksletter\.com 는 dev 환경의 DNS 레코드가 아닙니다/,
       );
+    });
+  });
+
+  describe("호스트가 환경의 두 번째 DNS 설정에 있으면", () => {
+    it("오류 없이 통과한다.", () => {
+      const api: ServiceSpec = {
+        ...PARSED,
+        environments: new Map([["dev", { ...DEV, hosts: ["api-dev.thanksletter.com"], listenerPriority: 300 }]]),
+      };
+
+      assert.doesNotThrow(() => validateServicesSpec({ web: PARSED, api }, REFERENCES));
     });
   });
 

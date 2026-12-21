@@ -1,0 +1,24 @@
+name: thanksletter-redis-${REDIS_ENV}
+services:
+  redis:
+    image: ${REDIS_IMAGE}
+    pull_policy: never
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
+    restart: unless-stopped
+    ports:
+      - "${REDIS_PORT}:${REDIS_PORT}"
+    volumes:
+      - /opt/thanksletter-redis/envs/${REDIS_ENV}/config:/usr/local/etc/redis:ro
+      - /var/lib/thanksletter-redis/${REDIS_ENV}:/data
+    mem_limit: ${CONTAINER_MEMORY_MB}m
+    memswap_limit: ${CONTAINER_MEMSWAP_MB}m
+    ulimits:
+      nofile:
+        soft: 65535
+        hard: 65535
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

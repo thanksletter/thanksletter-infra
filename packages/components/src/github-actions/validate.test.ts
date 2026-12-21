@@ -21,7 +21,7 @@ describe("GitHub Actions 역할 설정", () => {
     it("역할 이름별로 지정한 설정을 읽는다.", () => {
       const roles = parseGithubActionsRolesSpec({ deploy: { ...ROLE, maxSessionHours: 2, protect: true } });
 
-      assert.deepEqual(roles, { deploy: { ...ROLE, environments: [], ecsDeploy: null, maxSessionHours: 2, protect: true } });
+      assert.deepEqual(roles, { deploy: { ...ROLE, environments: [], iamNamePrefix: null, ecsDeploy: null, maxSessionHours: 2, protect: true } });
     });
   });
 
@@ -29,7 +29,7 @@ describe("GitHub Actions 역할 설정", () => {
     it("세션 1시간, 삭제 보호 비활성화를 사용한다.", () => {
       const roles = parseGithubActionsRolesSpec({ deploy: ROLE });
 
-      assert.deepEqual(roles, { deploy: { ...ROLE, environments: [], ecsDeploy: null, maxSessionHours: 1, protect: false } });
+      assert.deepEqual(roles, { deploy: { ...ROLE, environments: [], iamNamePrefix: null, ecsDeploy: null, maxSessionHours: 1, protect: false } });
     });
   });
 
@@ -93,8 +93,8 @@ describe("GitHub Actions 역할 설정", () => {
     }
   });
 
-  describe("브랜치 이름에 와일드카드나 공백이 있으면", () => {
-    for (const branch of ["*", "release/*", "my branch"]) {
+  describe("브랜치 이름에 접두사 없는 와일드카드나 공백이 있으면", () => {
+    for (const branch of ["*", "*-dev", "thsltr-*-web", "my branch"]) {
       it(`${branch}는 오류가 발생한다.`, () => {
         assert.throws(
           () => parseGithubActionsRolesSpec({ deploy: { ...ROLE, branches: [branch] } }),
@@ -102,6 +102,14 @@ describe("GitHub Actions 역할 설정", () => {
         );
       });
     }
+  });
+
+  describe("브랜치 이름이 접두사와 와일드카드로 끝나면", () => {
+    it("그대로 허용한다.", () => {
+      const roles = parseGithubActionsRolesSpec({ deploy: { ...ROLE, branches: ["thsltr-*"] } });
+
+      assert.deepEqual(roles.deploy.branches, ["thsltr-*"]);
+    });
   });
 
   describe("브랜치 이름에 슬래시가 있으면", () => {
@@ -117,6 +125,23 @@ describe("GitHub Actions 역할 설정", () => {
       assert.throws(
         () => parseGithubActionsRolesSpec({ deploy: { ...ROLE, managedPolicies: [] } }),
         /githubActionsRoles\.deploy: managedPolicies 또는 ecsDeploy 를 지정해야 합니다/,
+      );
+    });
+  });
+
+  describe("IAM 이름 접두어를 지정하면", () => {
+    it("접두어를 읽는다.", () => {
+      const roles = parseGithubActionsRolesSpec({ deploy: { ...ROLE, iamNamePrefix: "thanksletter-" } });
+
+      assert.equal(roles.deploy.iamNamePrefix, "thanksletter-");
+    });
+  });
+
+  describe("IAM 이름 접두어가 하이픈으로 끝나지 않으면", () => {
+    it("오류가 발생한다.", () => {
+      assert.throws(
+        () => parseGithubActionsRolesSpec({ deploy: { ...ROLE, iamNamePrefix: "thanksletter" } }),
+        /githubActionsRoles\.deploy\.iamNamePrefix: thanksletter 는 하이픈으로 끝나는 IAM 이름 접두어가 아닙니다/,
       );
     });
   });
