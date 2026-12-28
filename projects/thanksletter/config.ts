@@ -16,6 +16,7 @@ import {
   parseEnvironmentsSpec,
   parseGithubActionsRolesSpec,
   parseLoadBalancersSpec,
+  parseLoggingsSpec,
   parseNetworkSpec,
   parseRepositoriesSpec,
   parseServicesSpec,
@@ -33,6 +34,7 @@ import {
   validateGithubActionsRolesSpec,
   validateEnvironmentsSpec,
   validateLoadBalancersSpec,
+  validateLoggingsSpec,
   validateServiceBuckets,
   validateServicesSpec,
   parseWebAclsSpec,
@@ -64,6 +66,8 @@ export function loadThanksletterConfig() {
   validateMemoriesSpec(memories, { network, services, buckets });
   const bastions = parseBastionsSpec(config.requireObject("bastions"));
   validateBastionsSpec(bastions, { network, databases, memories });
+  const loggings = parseLoggingsSpec(config.requireObject("loggings"));
+  validateLoggingsSpec(loggings, { network, services });
   const accessGroups = parseAccessGroupsSpec(config.requireObject("accessGroups"));
   validateAccessGroupsSpec(accessGroups, bastions);
   const accessUsers = parseAccessUsersSpec(config.requireObject("accessUsers"));
@@ -95,6 +99,7 @@ export function loadThanksletterConfig() {
       return memorySecrets;
     }),
     bastions,
+    loggings,
     accessGroups,
     accessUsers,
     accessUserSecrets: config.requireSecretObject<unknown>("accessUserSecrets").apply((value) => {
