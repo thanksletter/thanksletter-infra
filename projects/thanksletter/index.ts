@@ -30,6 +30,9 @@ import {
   ORIGIN_VERIFY_HEADER,
   type OriginVerify,
   LoadBalancer,
+  LoggingServer,
+  logProducerName,
+  logTopicName,
   Network,
   Repository,
   resourceName,
@@ -259,6 +262,51 @@ function memoryClient(service: string, env: Env): MemoryClient {
   };
 }
 
+const loggings = new Map(
+  Object.entries(config.loggings).map(([key, spec]) => [
+    key,
+    new LoggingServer(resourceName(`log-${key}`), {
+      ...spec,
+      name: resourceName(`log-${key}`),
+      region,
+      amiId: memoryAmiId,
+      vpcId: network.vpcId,
+      subnetId: network.subnetIdIn(spec.subnetGroup, spec.az),
+    }),
+  ]),
+);
+
+function loggingClient(service: string, env: Env): MemoryClient {
+  const found = Object.entries(config.loggings).find(
+    ([, spec]) => spec.clients.includes(service) && spec.environments.includes(env),
+  );
+  const logging = found === undefined ? undefined : loggings.get(found[0]);
+  const producerSecret = logging?.producerSecrets.get(env);
+  if (logging === undefined || producerSecret === undefined) {
+    return { environmentVariables: {}, secretArnVariables: {}, redeployTriggers: {} };
+  }
+  return {
+    environmentVariables: pulumi.all({
+      LOG_KAFKA_SERVERS: logging.bootstrapServers,
+      LOG_KAFKA_TOPIC: logTopicName(env),
+      LOG_KAFKA_USERNAME: logProducerName(env),
+    }),
+    secretArnVariables: { LOG_KAFKA_PASSWORD: producerSecret.arn },
+    redeployTriggers: { LOG_KAFKA_PASSWORD: producerSecret.version.versionId },
+  };
+}
+
+function serviceClient(service: string, env: Env): MemoryClient {
+  const clients = [memoryClient(service, env), loggingClient(service, env)];
+  return {
+    environmentVariables: pulumi
+      .all(clients.map((client) => pulumi.output(client.environmentVariables)))
+      .apply((variables): Record<string, string> => Object.assign({}, ...variables)),
+    secretArnVariables: Object.assign({}, ...clients.map((client) => client.secretArnVariables)),
+    redeployTriggers: Object.assign({}, ...clients.map((client) => client.redeployTriggers)),
+  };
+}
+
 const services = new Map(Object.entries(config.services).flatMap(([key, spec]) => {
   const loadBalancer = requireLoadBalancer(spec.loadBalancer);
   const repository = requireRepository(spec.repository);
@@ -278,7 +326,7 @@ const services = new Map(Object.entries(config.services).flatMap(([key, spec]) =
       initialImageTag: `${env}-initial`,
       containerPort: config.containerPorts.apply((ports) => requireContainerPort(ports, key, env)),
       originVerify: originVerify(env, spec.loadBalancer, environment.hosts),
-      ...memoryClient(key, env),
+      ...serviceClient(key, env),
       bucketArns: environment.buckets.map((bucket) => requireBucket(bucket).arn),
     });
     return [envName(env, key), service] as const;
@@ -291,6 +339,16 @@ function requireService(key: string, env: Env): FargateService {
     throw new Error(`${key} 서비스의 ${env} 환경이 없습니다.`);
   }
   return service;
+}
+
+for (const [key, spec] of Object.entries(config.loggings)) {
+  for (const client of spec.clients) {
+    for (const env of spec.environments) {
+      if (config.services[client].environments.has(env)) {
+        loggings.get(key)?.allowKafkaClient(`${client}-${env}`, requireService(client, env).securityGroupId);
+      }
+    }
+  }
 }
 
 for (const [key, spec] of Object.entries(config.memories)) {

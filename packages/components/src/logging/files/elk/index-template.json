@@ -1,0 +1,56 @@
+{
+  "index_patterns": ["logs-thanksletter-*"],
+  "data_stream": {},
+  "priority": 500,
+  "template": {
+    "settings": {
+      "index.lifecycle.name": "thanksletter-logs",
+      "index.number_of_shards": 1,
+      "index.number_of_replicas": 0,
+      "index.refresh_interval": "5s",
+      "index.codec": "best_compression",
+      "index.mapping.total_fields.limit": 200
+    },
+    "mappings": {
+      "dynamic": false,
+      "properties": {
+        "@timestamp": { "type": "date" },
+        "level": { "type": "keyword" },
+        "message": { "type": "text", "fields": { "keyword": { "type": "keyword", "ignore_above": 256 } } },
+        "logger": { "type": "keyword" },
+        "thread": { "type": "keyword" },
+        "stackTrace": { "type": "text" },
+        "environment": { "type": "keyword" },
+        "version": { "type": "keyword" },
+        "requestId": { "type": "keyword" },
+        "status": { "type": "short" },
+        "durationMs": { "type": "integer" },
+        "tags": { "type": "keyword" },
+        "request": {
+          "properties": {
+            "method": { "type": "keyword" },
+            "path": { "type": "keyword" },
+            "uri": { "type": "keyword", "ignore_above": 1024 },
+            "params": { "type": "flattened" },
+            "body": { "type": "flattened" }
+          }
+        },
+        "user": { "properties": { "seq": { "type": "long" } } },
+        "client": {
+          "properties": {
+            "ip": { "type": "ip", "ignore_malformed": true },
+            "agent": { "type": "keyword", "ignore_above": 512 },
+            "referer": { "type": "keyword" }
+          }
+        },
+        "error": {
+          "properties": {
+            "code": { "type": "keyword" },
+            "message": { "type": "text" },
+            "stackTrace": { "type": "text" }
+          }
+        }
+      }
+    }
+  }
+}
