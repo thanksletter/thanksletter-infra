@@ -1,0 +1,84 @@
+name: thanksletter-elk
+services:
+  elasticsearch:
+    image: ${ELASTICSEARCH_IMAGE}
+    restart: unless-stopped
+    environment:
+      node.name: thanksletter-elasticsearch
+      cluster.name: thanksletter-logs
+      discovery.type: single-node
+      bootstrap.memory_lock: "true"
+      xpack.security.enabled: "true"
+      xpack.security.http.ssl.enabled: "false"
+      xpack.ml.enabled: "false"
+      ingest.geoip.downloader.enabled: "false"
+      action.destructive_requires_name: "true"
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD}
+      ES_JAVA_OPTS: -Xms${ELASTICSEARCH_HEAP_MB}m -Xmx${ELASTICSEARCH_HEAP_MB}m
+    volumes:
+      - /var/lib/thanksletter-elk/elasticsearch:/usr/share/elasticsearch/data
+    ports:
+      - "127.0.0.1:9200:9200"
+    mem_limit: ${ELASTICSEARCH_MEMORY_MB}m
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+      nofile:
+        soft: 65535
+        hard: 65535
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -u \"elastic:$$ELASTIC_PASSWORD\" 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=5s' >/dev/null"]
+      interval: 15s
+      timeout: 10s
+      retries: 20
+      start_period: 60s
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+  logstash:
+    image: ${LOGSTASH_IMAGE}
+    restart: unless-stopped
+    environment:
+      LS_JAVA_OPTS: -Xms${LOGSTASH_HEAP_MB}m -Xmx${LOGSTASH_HEAP_MB}m
+      KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS}
+      KAFKA_TOPICS_PATTERN: ${KAFKA_TOPICS_PATTERN}
+      KAFKA_CONSUMER_GROUP: ${KAFKA_CONSUMER_GROUP}
+      KAFKA_CONSUMER_PASSWORD: ${KAFKA_CONSUMER_PASSWORD}
+      LOGSTASH_WRITER_PASSWORD: ${LOGSTASH_WRITER_PASSWORD}
+    volumes:
+      - ./logstash.yml:/usr/share/logstash/config/logstash.yml:ro
+      - ./pipeline:/usr/share/logstash/pipeline:ro
+      - /var/lib/thanksletter-elk/logstash:/usr/share/logstash/data
+    mem_limit: ${LOGSTASH_MEMORY_MB}m
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    stop_grace_period: 60s
+    logging: *logging
+  kibana:
+    image: ${KIBANA_IMAGE}
+    restart: unless-stopped
+    environment:
+      SERVER_NAME: thanksletter-kibana
+      SERVER_HOST: 0.0.0.0
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+      ELASTICSEARCH_USERNAME: kibana_system
+      ELASTICSEARCH_PASSWORD: ${KIBANA_SYSTEM_PASSWORD}
+      XPACK_SECURITY_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY}
+      XPACK_ENCRYPTEDSAVEDOBJECTS_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY}
+      XPACK_REPORTING_ENCRYPTIONKEY: ${KIBANA_ENCRYPTION_KEY}
+      XPACK_SECURITY_SESSION_IDLETIMEOUT: 1h
+      TELEMETRY_ENABLED: "false"
+      I18N_LOCALE: en
+      NODE_OPTIONS: --max-old-space-size=${KIBANA_HEAP_MB}
+    ports:
+      - "127.0.0.1:5601:5601"
+    mem_limit: ${KIBANA_MEMORY_MB}m
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    logging: *logging

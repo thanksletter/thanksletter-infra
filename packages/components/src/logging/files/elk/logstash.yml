@@ -1,0 +1,12 @@
+api.http.host: 127.0.0.1
+xpack.monitoring.enabled: false
+pipeline.ecs_compatibility: disabled
+pipeline.workers: 2
+pipeline.batch.size: 250
+pipeline.batch.delay: 50
+queue.type: persisted
+queue.max_bytes: 1gb
+queue.checkpoint.writes: 256
+dead_letter_queue.enable: true
+dead_letter_queue.max_bytes: 256mb
+dead_letter_queue.storage_policy: drop_older
