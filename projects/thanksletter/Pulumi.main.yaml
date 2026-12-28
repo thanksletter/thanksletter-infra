@@ -381,7 +381,6 @@ config:
       clients:
         - api
       environments:
-        - dev
         - prod
       kafka:
         instanceType: t4g.medium
