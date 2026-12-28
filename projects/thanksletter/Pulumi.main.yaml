@@ -374,6 +374,33 @@ config:
       memories:
         - main
       protect: false
+  thanksletter:loggings:
+    main:
+      subnetGroup: api
+      az: ap-northeast-2a
+      clients:
+        - api
+      environments:
+        - dev
+        - prod
+      kafka:
+        instanceType: t4g.medium
+        volumeSize: 20
+        heapMb: 1024
+        containerMemoryMb: 2560
+        partitions: 3
+        retentionHours: 72
+        retentionMbPerPartition: 512
+      elk:
+        instanceType: t4g.large
+        volumeSize: 50
+        elasticsearchHeapMb: 2048
+        elasticsearchMemoryMb: 3584
+        logstashHeapMb: 768
+        logstashMemoryMb: 1408
+        kibanaHeapMb: 1024
+        kibanaMemoryMb: 1536
+      protect: false
   thanksletter:accessGroups:
     db-access:
       bastions:
