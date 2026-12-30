@@ -1,0 +1,80 @@
+name: thanksletter-monitoring
+x-service: &service
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+services:
+  prometheus:
+    <<: *service
+    image: ${PROMETHEUS_IMAGE}
+    network_mode: host
+    command:
+      - --config.file=/etc/prometheus/prometheus.yaml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${RETENTION_DAYS}d
+      - --storage.tsdb.retention.size=${RETENTION_SIZE_GB}GB
+      - --web.listen-address=127.0.0.1:9090
+      - --web.listen-address=172.30.0.1:9090
+    volumes:
+      - ./prometheus.yaml:/etc/prometheus/prometheus.yaml:ro
+      - ./rules.yaml:/etc/prometheus/rules.yaml:ro
+      - /var/lib/thanksletter-monitoring/prometheus:/prometheus
+    mem_limit: ${PROMETHEUS_MEMORY_MB}m
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+  grafana:
+    <<: *service
+    image: ${GRAFANA_IMAGE}
+    ports:
+      - "127.0.0.1:3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: thanksletter
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_USERS_DEFAULT_LANGUAGE: en-US
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/grafana/dashboards/api.json
+    volumes:
+      - ./provisioning:/etc/grafana/provisioning:ro
+      - ./dashboards:/etc/grafana/dashboards:ro
+      - /var/lib/thanksletter-monitoring/grafana:/var/lib/grafana
+    mem_limit: ${GRAFANA_MEMORY_MB}m
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 18
+  kafka-exporter:
+    <<: *service
+    image: ${KAFKA_EXPORTER_IMAGE}
+    ports:
+      - "127.0.0.1:9308:9308"
+    command:
+      - --kafka.server=${KAFKA_BOOTSTRAP_SERVERS}
+      - --sasl.enabled
+      - --sasl.mechanism=scram-sha512
+      - --sasl.username=consumer
+      - --group.filter=^${KAFKA_CONSUMER_GROUP}$$
+      - --web.listen-address=:9308
+    environment:
+      SASL_USER_PASSWORD: ${KAFKA_CONSUMER_PASSWORD}
+    mem_limit: 128m
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+          gateway: 172.30.0.1

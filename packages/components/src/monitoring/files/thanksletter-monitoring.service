@@ -1,0 +1,16 @@
+[Unit]
+Description=thanksletter monitoring setup
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/bash /opt/thanksletter-monitoring/setup.sh
+Restart=on-failure
+RestartSec=30
+TimeoutStartSec=1200
+
+[Install]
+WantedBy=multi-user.target

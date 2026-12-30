@@ -1,0 +1,31 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+rule_files:
+  - /etc/prometheus/rules.yaml
+scrape_configs:
+  - job_name: api
+    metrics_path: /actuator/prometheus
+    aws_sd_configs:
+      - role: ecs
+        region: ${AWS_REGION}
+        clusters: ["${CLUSTER_ARN}"]
+        port: ${METRICS_PORT}
+        refresh_interval: 30s
+    relabel_configs:
+      - source_labels: [__meta_ecs_service, __meta_ecs_last_status]
+        regex: (${SERVICES_PATTERN});RUNNING
+        action: keep
+      - source_labels: [__meta_ecs_service]
+        target_label: service
+${ENVIRONMENT_RULES}
+      - source_labels: [__meta_ecs_task_arn]
+        regex: .*/([0-9a-f]{8})[0-9a-f]*
+        target_label: instance
+  - job_name: kafka
+    scrape_interval: 30s
+    static_configs:
+      - targets: ["127.0.0.1:9308"]
+  - job_name: prometheus
+    static_configs:
+      - targets: ["127.0.0.1:9090"]

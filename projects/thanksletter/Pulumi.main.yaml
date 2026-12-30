@@ -400,6 +400,22 @@ config:
         kibanaHeapMb: 1024
         kibanaMemoryMb: 1536
       protect: false
+  thanksletter:monitorings:
+    main:
+      subnetGroup: api
+      az: ap-northeast-2a
+      clients:
+        - api
+      environments:
+        - prod
+      logging: main
+      instanceType: t4g.small
+      volumeSize: 20
+      retentionDays: 15
+      retentionSizeGb: 10
+      prometheusMemoryMb: 768
+      grafanaMemoryMb: 768
+      protect: false
   thanksletter:accessGroups:
     db-access:
       bastions:

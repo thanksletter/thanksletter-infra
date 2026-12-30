@@ -1,18 +1,16 @@
 import type { ServicesSpec } from "../container-service";
-import { ENVS, type Env, isEnv } from "../env";
 import type { NetworkSpec } from "../network";
+import { parseEnvironments, parseInstanceType, validatePlacement } from "../server";
 import { ConfigErrors, FieldReader, type Fields, parseNamedSpecs } from "../validation";
 import type { ElkSpec, KafkaSpec, LoggingSpec, LoggingsSpec } from "./spec";
 
 const ERROR_TITLE = "로그 수집 설정이 올바르지 않습니다";
-const ARM_INSTANCE_TYPE_PATTERN = /^[a-z][0-9]+g[a-z]*\.[a-z0-9]+$/;
 const VOLUME_SIZE = { min: 16, max: 256, fallback: 16 };
 const MEMORY_MB = { min: 256, max: 31744, fallback: 256 };
 const PARTITIONS = { min: 1, max: 12, fallback: 1 };
 const RETENTION_HOURS = { min: 1, max: 168, fallback: 1 };
 const RETENTION_MB = { min: 64, max: 10240, fallback: 64 };
 const MIN_ITEMS = 1;
-const NAT_EGRESS = "nat";
 const DEFAULT_PROTECT = false;
 const MB_PER_GB = 1024;
 const MAX_LOG_DISK_RATIO = 0.7;
@@ -37,28 +35,6 @@ const ELK_KEYS = [
   "kibanaHeapMb",
   "kibanaMemoryMb",
 ] as const satisfies readonly (keyof ElkSpec)[];
-
-function parseInstanceType(reader: FieldReader): string {
-  const value = reader.string("instanceType");
-  if (value !== "" && !ARM_INSTANCE_TYPE_PATTERN.test(value)) {
-    reader.errors.add(`${reader.at("instanceType")}: ${value} 는 ARM(Graviton) 인스턴스 유형이 아닙니다.`);
-  }
-  return value;
-}
-
-function parseEnvironments(reader: FieldReader): Env[] {
-  const environments: Env[] = [];
-  reader.stringList("environments", MIN_ITEMS).forEach((env, index) => {
-    if (!isEnv(env)) {
-      reader.errors.add(`${reader.at("environments")}[${index}]: 환경 이름은 ${ENVS.join(", ")} 중 하나여야 합니다.`);
-    } else if (environments.includes(env)) {
-      reader.errors.add(`${reader.at("environments")}[${index}]: ${env} 환경이 중복되었습니다.`);
-    } else {
-      environments.push(env);
-    }
-  });
-  return environments;
-}
 
 function parseMemory(reader: FieldReader, heapKey: string, memoryKey: string): [number, number] {
   const heap = reader.integer(heapKey, MEMORY_MB);
@@ -138,17 +114,7 @@ export function validateLoggingsSpec(specs: LoggingsSpec, references: LoggingRef
   const errors = new ConfigErrors();
   for (const [name, spec] of Object.entries(specs)) {
     const at = `${path}.${name}`;
-    const group = references.network.subnetGroups.find((candidate) => candidate.name === spec.subnetGroup);
-    if (group === undefined) {
-      errors.add(`${at}.subnetGroup: ${spec.subnetGroup} 서브넷 그룹이 없습니다.`);
-    } else {
-      if (group.egress !== NAT_EGRESS) {
-        errors.add(`${at}.subnetGroup: egress가 ${NAT_EGRESS}인 서브넷 그룹에만 배치할 수 있습니다.`);
-      }
-      if (!group.subnets.some((subnet) => subnet.az === spec.az)) {
-        errors.add(`${at}.az: ${spec.subnetGroup} 서브넷 그룹에 ${spec.az} 서브넷이 없습니다.`);
-      }
-    }
+    validatePlacement(errors, at, spec, references.network);
     for (const client of spec.clients) {
       if (!(client in references.services)) {
         errors.add(`${at}.clients: ${client} 서비스가 없습니다.`);

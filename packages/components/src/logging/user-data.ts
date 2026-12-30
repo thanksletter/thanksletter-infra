@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { gzipSync } from "node:zlib";
 import type { Env } from "../env";
 import type { ElkSpec, KafkaSpec } from "./spec";
 
@@ -9,7 +8,6 @@ export const LOGGING_APP_DIR = "/opt/thanksletter-logging";
 export const KAFKA_CLIENT_PORT = 9094;
 export const KAFKA_CONSUMER_GROUP = "thanksletter-logstash";
 const TOPIC_PREFIX = "thanksletter-log-";
-export const MAX_USER_DATA_BYTES = 16384;
 
 const SERVICE_FILE = "thanksletter-logging.service";
 const COMMON_FILES = ["common.sh", "artifact-versions.sh", SERVICE_FILE];
@@ -109,12 +107,4 @@ export function elkBootScript(args: ElkUserDataArgs): string {
     CONSUMER_SECRET_ARN: args.consumerSecretArn,
     ELK_SECRET_ARN: args.elkSecretArn,
   });
-}
-
-export function compressUserData(script: string): string {
-  const compressed = gzipSync(script, { level: 9 });
-  if (compressed.length > MAX_USER_DATA_BYTES) {
-    throw new Error(`사용자 데이터가 ${MAX_USER_DATA_BYTES}바이트를 초과했습니다: ${compressed.length}`);
-  }
-  return compressed.toString("base64");
 }
