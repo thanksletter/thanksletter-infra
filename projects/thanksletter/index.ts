@@ -33,6 +33,8 @@ import {
   LoggingServer,
   logProducerName,
   logTopicName,
+  metricsVariables,
+  MonitoringServer,
   Network,
   Repository,
   resourceName,
@@ -296,8 +298,15 @@ function loggingClient(service: string, env: Env): MemoryClient {
   };
 }
 
+function monitoringClient(service: string, env: Env): MemoryClient {
+  const monitored = Object.values(config.monitorings).some(
+    (spec) => spec.clients.includes(service) && spec.environments.includes(env),
+  );
+  return { environmentVariables: monitored ? metricsVariables() : {}, secretArnVariables: {}, redeployTriggers: {} };
+}
+
 function serviceClient(service: string, env: Env): MemoryClient {
-  const clients = [memoryClient(service, env), loggingClient(service, env)];
+  const clients = [memoryClient(service, env), loggingClient(service, env), monitoringClient(service, env)];
   return {
     environmentVariables: pulumi
       .all(clients.map((client) => pulumi.output(client.environmentVariables)))
@@ -348,6 +357,32 @@ for (const [key, spec] of Object.entries(config.loggings)) {
         loggings.get(key)?.allowKafkaClient(`${client}-${env}`, requireService(client, env).securityGroupId);
       }
     }
+  }
+}
+
+function requireLogging(key: string): LoggingServer {
+  const logging = loggings.get(key);
+  if (logging === undefined) {
+    throw new Error(`${key} 로그 수집 서버가 없습니다.`);
+  }
+  return logging;
+}
+
+for (const [key, spec] of Object.entries(config.monitorings)) {
+  const targets = spec.clients.flatMap((client) => spec.environments.map((env) => ({ client, env })));
+  const monitoring = new MonitoringServer(resourceName(`monitoring-${key}`), {
+    ...spec,
+    name: resourceName(`monitoring-${key}`),
+    region,
+    amiId: memoryAmiId,
+    vpcId: network.vpcId,
+    subnetId: network.subnetIdIn(spec.subnetGroup, spec.az),
+    clusterArn: cluster.arn,
+    services: targets.map(({ client, env }) => ({ name: envName(env, client), environment: env })),
+    logging: requireLogging(spec.logging),
+  });
+  for (const { client, env } of targets) {
+    monitoring.allowMetrics(`${client}-${env}`, requireService(client, env).securityGroupId);
   }
 }
 

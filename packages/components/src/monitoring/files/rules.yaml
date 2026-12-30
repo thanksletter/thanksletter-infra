@@ -1,0 +1,45 @@
+groups:
+  - name: api
+    rules:
+      - alert: ApiDown
+        expr: absent(up{job="api"} == 1)
+        for: 2m
+        labels: { severity: critical }
+        annotations: { summary: "No API instance is being scraped." }
+      - alert: ApiHighErrorRate
+        expr: |
+          sum(rate(http_server_requests_seconds_count{job="api",status=~"5.."}[5m]))
+            / sum(rate(http_server_requests_seconds_count{job="api"}[5m])) > 0.05
+          and sum(increase(http_server_requests_seconds_count{job="api",status=~"5.."}[5m])) >= 3
+        for: 2m
+        labels: { severity: critical }
+        annotations: { summary: "More than 5% of API requests are failing." }
+      - alert: ApiHighHeapUsage
+        expr: |
+          sum by (instance) (jvm_memory_used_bytes{job="api",area="heap"})
+            / sum by (instance) (jvm_memory_max_bytes{job="api",area="heap"} > 0) > 0.9
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "Heap usage of {{ $labels.instance }} is above 90%." }
+      - alert: ApiDatabasePoolExhausted
+        expr: hikaricp_connections_pending{job="api"} > 0
+        for: 1m
+        labels: { severity: critical }
+        annotations: { summary: "Requests on {{ $labels.instance }} are waiting for a database connection." }
+  - name: kafka
+    rules:
+      - alert: KafkaUnreachable
+        expr: absent(kafka_brokers{job="kafka"} >= 1)
+        for: 2m
+        labels: { severity: critical }
+        annotations: { summary: "Kafka metrics cannot be collected." }
+      - alert: KafkaConsumerMissing
+        expr: absent(kafka_consumergroup_members{job="kafka"} >= 1)
+        for: 5m
+        labels: { severity: critical }
+        annotations: { summary: "Logstash is not consuming logs from Kafka." }
+      - alert: KafkaHighLag
+        expr: kafka_consumergroup_lag_sum{job="kafka"} > 1000
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: "Kafka lag of {{ $labels.topic }} is above 1000 messages." }

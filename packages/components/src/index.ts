@@ -14,6 +14,7 @@ export * from "./memory";
 export * from "./bastion";
 export * from "./server";
 export * from "./logging";
+export * from "./monitoring";
 export * from "./access";
 export * from "./distribution";
 export * from "./waf";
