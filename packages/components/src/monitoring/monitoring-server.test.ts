@@ -65,6 +65,13 @@ describe("모니터링 서버", () => {
     assert.doesNotMatch(script, /^[A-Z_]*PASSWORD='/m);
   });
 
+  it("AWS 권한이 필요한 프로메테우스만 서버의 네트워크를 공유한다.", async () => {
+    const script = await bootScriptOf(new MonitoringServer("monitoring-network", argsOf([])));
+
+    assert.equal(script.match(/network_mode: host/g)?.length, 1);
+    assert.match(script, /image: \$\{PROMETHEUS_IMAGE\}\n    network_mode: host/);
+  });
+
   it("카프카와 지정한 서비스의 지표 포트에만 연결한다.", async () => {
     const clients: string[] = [];
     const server = new MonitoringServer("monitoring-rule", argsOf(clients));
